@@ -1,7 +1,7 @@
 import type { CSSProperties, FC } from "react";
 
 import { COLORS, FONTS, SHADOWS } from "../lib/tokens";
-import { LINDHOLM, OTHER_PAPERS, type Paper } from "./PaperCard";
+import { CITATION_TEXT, FOOT_MARK, LINDHOLM, OTHER_PAPERS, type Paper } from "./PaperCard";
 
 export const SOURCE_CARD = { width: 300, height: 392, radius: 24 } as const;
 
@@ -24,15 +24,109 @@ const RECORDS = [
 
 const RIS_LINES = [
   "TY  - JOUR",
-  "AU  - Lindholm, A.",
+  "AU  - Bauer, J.",
+  "PY  - 2023",
+  "ER  - ",
+  "TY  - JOUR",
+  "AU  - Kowalski, M.",
   "PY  - 2024",
   "ER  - ",
   "TY  - JOUR",
-  "AU  - Mendez, L.",
-  "PY  - 2025",
-  "ER  - ",
-  "TY  - JOUR",
+  "AU  - Lindholm, A.",
+  "PY  - 2024",
 ] as const;
+
+// ---------------------------------------------------------------------------
+// Records that leave a card and find their PDF
+// ---------------------------------------------------------------------------
+
+export interface RecordSource {
+  readonly kind: Exclude<SourceKind, "folder">;
+  readonly author: string;
+  readonly year: string;
+  readonly tag: "CSV" | "RIS";
+  /** The record's lines inside the card, card-local px. */
+  readonly rowTop: number;
+  readonly rowHeight: number;
+}
+
+/** Row order: Lindholm, Mendez, Bauer, Kowalski. Boxes match `CsvBody` and `RisBody` below. */
+export const RECORD_SOURCES: readonly [RecordSource, RecordSource, RecordSource, RecordSource] = [
+  { kind: "covidence", author: "Lindholm", year: "2024", tag: "CSV", rowTop: 136, rowHeight: 60 },
+  { kind: "rayyan", author: "Mendez", year: "2025", tag: "CSV", rowTop: 172, rowHeight: 60 },
+  { kind: "ris", author: "Bauer", year: "2023", tag: "RIS", rowTop: 109, rowHeight: 54 },
+  { kind: "ris", author: "Kowalski", year: "2024", tag: "RIS", rowTop: 217, rowHeight: 54 },
+];
+
+export const RECORD_PILL = { width: 304, height: 54 } as const;
+
+/**
+ * One metadata record, lifted out of an export. Its words sit exactly where the same words of
+ * `citation` sit in the paper's foot, so when it docks and clears, the author's name stays put.
+ */
+export const RecordPill: FC<{
+  readonly record: RecordSource;
+  readonly citation: string;
+  /** Opacity of the year and tag. They leave first, so they never ghost over the citation. */
+  readonly detail?: number;
+}> = ({ record, citation, detail = 1 }) => (
+  <div
+    style={{
+      position: "relative",
+      width: RECORD_PILL.width,
+      height: RECORD_PILL.height,
+      boxSizing: "border-box",
+      borderRadius: RECORD_PILL.height / 2,
+      background: COLORS.white,
+      // Inset, so the border never shifts the text box.
+      boxShadow: `inset 0 0 0 2.5px ${COLORS.blue}, ${SHADOWS.popover}`,
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+    }}
+  >
+    <div style={{ ...CITATION_TEXT, position: "relative", display: "flex", alignItems: "center" }}>
+      <svg
+        width={FOOT_MARK.size}
+        height={FOOT_MARK.size}
+        viewBox="0 0 24 24"
+        style={{ display: "block", flex: "none", marginRight: FOOT_MARK.gap }}
+      >
+        <rect x="4" y="2" width="16" height="20" rx="3.5" fill={COLORS.blue} />
+        <path
+          d="M 8 8 H 16 M 8 12 H 16 M 8 16 H 13"
+          stroke={COLORS.white}
+          strokeWidth="1.8"
+          strokeLinecap="round"
+        />
+      </svg>
+      {/* Reserves the citation's width; the visible label starts at the same x. */}
+      <span style={{ visibility: "hidden" }}>{citation}</span>
+      <span style={{ position: "absolute", left: FOOT_MARK.size + FOOT_MARK.gap, color: COLORS.ink }}>
+        {record.author} <span style={{ opacity: detail }}>{record.year}</span>
+      </span>
+    </div>
+    <div
+      style={{
+        position: "absolute",
+        right: 13,
+        opacity: detail,
+        top: (RECORD_PILL.height - 28) / 2,
+        height: 28,
+        padding: "0 8px",
+        borderRadius: 14,
+        background: "rgba(37, 99, 235, 0.10)",
+        color: COLORS.blue,
+        fontFamily: FONTS.mono,
+        fontSize: 18,
+        fontWeight: 600,
+        lineHeight: "28px",
+      }}
+    >
+      {record.tag}
+    </div>
+  </div>
+);
 
 // ---------------------------------------------------------------------------
 // Folder geometry (card-local px)
@@ -128,7 +222,7 @@ const RisBody: FC = () => (
         style={{
           ...rowText,
           fontSize: 20,
-          lineHeight: "31px",
+          lineHeight: "27px",
           color: line.startsWith("TY") || line.startsWith("ER") ? COLORS.inkFaint : COLORS.ink,
         }}
       >
@@ -157,7 +251,11 @@ const FolderBack: FC = () => (
  * panel: B2 draws the four papers and `FolderPocket` as separate planes over it, so nothing is
  * ever swapped when they leave.
  */
-export const SourceCard: FC<{ readonly kind: SourceKind }> = ({ kind }) => (
+export const SourceCard: FC<{
+  readonly kind: SourceKind;
+  /** 0 to 1 blue wash per `RECORD_SOURCES` entry, lit as that record leaves. */
+  readonly picked?: readonly number[];
+}> = ({ kind, picked = [] }) => (
   <div
     style={{
       position: "relative",
@@ -183,6 +281,24 @@ export const SourceCard: FC<{ readonly kind: SourceKind }> = ({ kind }) => (
     >
       {LABELS[kind]}
     </div>
+    {RECORD_SOURCES.map((record, i) => {
+      const lit = record.kind === kind ? (picked[i] ?? 0) : 0;
+      return lit > 0 ? (
+        <div
+          key={record.author}
+          style={{
+            position: "absolute",
+            left: 12,
+            right: 12,
+            top: record.rowTop,
+            height: record.rowHeight,
+            borderRadius: 8,
+            background: "rgba(37, 99, 235, 0.14)",
+            opacity: lit,
+          }}
+        />
+      ) : null;
+    })}
     {kind === "covidence" ? (
       <CsvBody header={["Title, Authors, Year,", "Covidence #"]} withId />
     ) : null}

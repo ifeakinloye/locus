@@ -21,7 +21,7 @@ import {
 } from "../components/ExportCard";
 import { IconLSvg, IconPageSvg, IconTileSvg } from "../components/IconLayers";
 import { DARK_WINDOW_JOIN } from "../lib/handoffs";
-import { glide, lerp, poseTransform, ramp, smootherstep, type Pose } from "../lib/motion";
+import { glide, lerp, poseTransform, ramp, smootherstep, smoothstep, type Pose } from "../lib/motion";
 import { PLATE_FILES, PLATE_SIZE, REGIONS } from "../lib/plates";
 import { APP_THEME, COLORS, FONTS } from "../lib/tokens";
 
@@ -130,7 +130,7 @@ const FRONT_SLOT = 2;
 interface FileCard {
   readonly kind: ExportKind;
   readonly paper: PaperId;
-  /** Order dealt out of the window, left to right. */
+  /** Order dealt out of the window: PRISMA is 0, then the inner pair, then the outer. */
   readonly deal: number;
   /** Position in the four-paper fan. */
   readonly slot: number;
@@ -143,17 +143,26 @@ interface FileCard {
 }
 
 const FILE_CARDS: readonly FileCard[] = [
-  { kind: "decisions", paper: "mendez", deal: 0, slot: 0, x: -640, y: 40, rz: -9, z: 20, fanZ: 10 },
+  { kind: "decisions", paper: "mendez", deal: 2, slot: 0, x: -640, y: 40, rz: -9, z: 20, fanZ: 10 },
   { kind: "evidence", paper: "bauer", deal: 1, slot: 1, x: -420, y: 0, rz: -4, z: 60, fanZ: 11 },
-  { kind: "covidence", paper: "lindholm", deal: 3, slot: FRONT_SLOT, x: 420, y: 0, rz: 4, z: 60, fanZ: 13 },
-  { kind: "protocol", paper: "kowalski", deal: 4, slot: 3, x: 640, y: 40, rz: 9, z: 20, fanZ: 12 },
+  { kind: "covidence", paper: "lindholm", deal: 1, slot: FRONT_SLOT, x: 420, y: 0, rz: 4, z: 60, fanZ: 13 },
+  { kind: "protocol", paper: "kowalski", deal: 2, slot: 3, x: 640, y: 40, rz: 9, z: 20, fanZ: 12 },
 ];
 
-/** Cards leave the window 6 frames apart from f2520 and settle by f2572. */
+/** Cards leave the window from the center out, 5 frames apart, each on a long glide. */
 function dealt(frame: number, order: number): { readonly u: number; readonly opacity: number } {
-  const start = 2520 + order * 6;
-  return { u: ramp(frame, start, start + 28, glide), opacity: ramp(frame, start, start + 8) };
+  const start = 2520 + order * 5;
+  return { u: ramp(frame, start, start + 68, glide), opacity: ramp(frame, start, start + 8) };
 }
+
+/**
+ * The fan's weightless float: rises, opens and comes forward. It starts under the deal and is
+ * still moving at f2640, so the gather picks it up mid-motion and absorbs it by f2680.
+ */
+const HOVER = { rise: 10, open: 1.2, forward: 14 } as const;
+const hoverAt = (frame: number): number => ramp(frame, 2552, 2668, smoothstep);
+/** Largest card tilt in the export fan; that card opens by the full `HOVER.open`. */
+const OUTER_RZ = 9;
 
 interface PaperState {
   readonly pose: Pose;
@@ -165,6 +174,7 @@ interface PaperState {
 /** One card's whole journey: dealt out, gathered into the fan, slid into the pocket. */
 function fileCardAt(frame: number, card: FileCard): PaperState {
   const { u } = dealt(frame, card.deal);
+  const hover = hoverAt(frame);
   const gather = ramp(frame, 2640, 2680, smootherstep);
   const slide = ramp(frame, 2676, 2712, smootherstep);
   const converge = ramp(frame, 2712, 2720);
@@ -179,9 +189,9 @@ function fileCardAt(frame: number, card: FileCard): PaperState {
   return {
     pose: {
       x: lerp(lerp(card.x * u, fanX, gather), slotX, slide),
-      y: lerp(lerp(lerp(90, card.y, u), FAN_Y, gather), slotY, slide),
-      z: lerp(lerp(lerp(1, card.z, u), card.fanZ, gather), 0.04 + card.slot * 0.001, converge),
-      rz: lerp(lerp(card.rz * u, (card.slot - 1.5) * 9, gather), 0, slide),
+      y: lerp(lerp(lerp(90, card.y, u) - HOVER.rise * hover, FAN_Y, gather), slotY, slide),
+      z: lerp(lerp(lerp(1, card.z, u) + HOVER.forward * hover, card.fanZ, gather), 0.04 + card.slot * 0.001, converge),
+      rz: lerp(lerp(card.rz * (u + (HOVER.open / OUTER_RZ) * hover), (card.slot - 1.5) * 9, gather), 0, slide),
       scale: lerp(0.3, 1, u),
     },
     width,
@@ -337,7 +347,8 @@ const PRISMA_SCALE = 0.6;
 const COPY_BUTTON = { x: 1638, y: 1195, width: 220, height: 56 } as const;
 
 const PrismaCard: FC<{ readonly frame: number }> = ({ frame }) => {
-  const { u, opacity } = dealt(frame, 2);
+  const { u, opacity } = dealt(frame, 0);
+  const hover = hoverAt(frame);
   const gather = ramp(frame, 2640, 2680, smootherstep);
   const box = REGIONS.prismaDialog;
   const width = box.width * PRISMA_SCALE;
@@ -350,8 +361,8 @@ const PrismaCard: FC<{ readonly frame: number }> = ({ frame }) => {
     <Leaf
       pose={{
         x: 0,
-        y: lerp(lerp(90, 0, u), FAN_Y, gather),
-        z: lerp(1, 160, u),
+        y: lerp(lerp(90, 0, u) - HOVER.rise * hover, FAN_Y, gather),
+        z: lerp(1, 160, u) + HOVER.forward * hover * (1 - gather),
         scale: lerp(0.3, 1, u) * lerp(1, 0.3, gather),
       }}
       width={width + BLEED}

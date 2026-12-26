@@ -1,16 +1,16 @@
 /**
  * B3 · Explode, then fold open · global f732..1036 · Signature A.
  *
- * Keyword flags and criteria separate from the paper, then the layers flatten while the app
- * physically folds open around the page. Flat and identical to B2 at f732 and to B4 at f1036.
+ * The highlighted phrases lift off the paper and magnify, each criterion draws a line to its
+ * phrase, then everything drops back onto its own pixels while the app folds open around the page. Flat and identical to B2 at f732 and to B4 at f1036.
  */
-import type { FC } from "react";
+import { Fragment, type FC } from "react";
 
 import { HERO_PAGE_SHADOW } from "../components/PaperCard";
 import { appCameraAt } from "../lib/handoffs";
-import { ramp } from "../lib/motion";
-import { KEYWORD_FLAGS, PLATE_FILES, REGIONS } from "../lib/plates";
-import { SHADOWS } from "../lib/tokens";
+import { lerp, ramp, smootherstep } from "../lib/motion";
+import { KEYWORD_FLAGS, PAGE_STRIP_TILES, PLATE_FILES, REGIONS, type Box } from "../lib/plates";
+import { COLORS, SHADOWS } from "../lib/tokens";
 import { AppWorld } from "../three/AppWorld";
 import { Hairline3D, type Vec3 } from "../three/Hairline3D";
 import { AppChrome, Page1Sheet, panelClip } from "../three/PageStrip";
@@ -18,27 +18,137 @@ import { Plane } from "../three/Plane";
 
 const { page1, rightPanel } = REGIONS;
 
-const SHEET = { x: page1.x, y: page1.y, width: page1.width, height: 1000 } as const;
-const SHEET_CORNERS = [
-  { x: SHEET.x, y: SHEET.y },
-  { x: SHEET.x + SHEET.width, y: SHEET.y },
-  { x: SHEET.x, y: SHEET.y + SHEET.height },
-  { x: SHEET.x + SHEET.width, y: SHEET.y + SHEET.height },
-] as const;
+type FlagId = keyof typeof KEYWORD_FLAGS;
+
+interface Phrase {
+  readonly id: FlagId;
+  readonly rim: string;
+  /**
+   * World center once lifted. The magnified cards would overlap over their own lines of text,
+   * so they spread as they rise, in criteria order: no link crosses another or another phrase.
+   */
+  readonly cx: number;
+  readonly cy: number;
+}
+
+const PHRASES: readonly Phrase[] = [
+  { id: "red", rim: COLORS.redLight, cx: 1060, cy: 496 },
+  { id: "green", rim: COLORS.greenLight, cx: 1335, cy: 618 },
+  { id: "blue", rim: COLORS.blueSoft, cx: 975, cy: 784 },
+];
+
+const PHRASE_Z = 340;
+const PHRASE_SCALE = 1.85;
+/** White card around the lifted words, plate px before magnification. */
+const PHRASE_PAD = { x: 14, y: 9 } as const;
+
+/** Card box and pose of a phrase. At `e = 0` it is the bare flag on its own pixels. */
+function phraseAt({ id, cx, cy }: Phrase, e: number) {
+  const flag = KEYWORD_FLAGS[id];
+  const width = flag.width + 2 * PHRASE_PAD.x * e;
+  const height = flag.height + 2 * PHRASE_PAD.y * e;
+  const scale = 1 + (PHRASE_SCALE - 1) * e;
+  const centerX = lerp(flag.x + flag.width / 2, cx, e);
+  const centerY = lerp(flag.y + flag.height / 2, cy, e);
+  return {
+    width,
+    height,
+    pose: { x: centerX - width / 2, y: centerY - height / 2, z: PHRASE_Z * e + 0.04, scale },
+    right: centerX + (width / 2) * scale,
+    centerY,
+  };
+}
+
+/** The same words in the app's 160% capture, so the magnified text is never upsampled. */
+const sharpCrop = (flag: Box): Box => {
+  const tile = PAGE_STRIP_TILES.page1Sharp;
+  return {
+    x: tile.crop.x + (flag.x - tile.worldX) / tile.scale,
+    // World y 450: the measured best fit `PageStrip` uses for this tile.
+    y: tile.crop.y + (flag.y - 450) / tile.scale,
+    width: flag.width / tile.scale,
+    height: flag.height / tile.scale,
+  };
+};
+
+/** One highlighted phrase, lifted off the page and magnified on its own white card. */
+const PhraseCard: FC<{ readonly phrase: Phrase; readonly e: number; readonly link: number }> = ({
+  phrase,
+  e,
+  link,
+}) => {
+  const flag = KEYWORD_FLAGS[phrase.id];
+  const { width, height, pose } = phraseAt(phrase, e);
+  const inset = { x: PHRASE_PAD.x * e, y: PHRASE_PAD.y * e };
+  const radius = 6 + 4 * e;
+
+  return (
+    <Plane
+      width={width}
+      height={height}
+      pose={pose}
+      transformOrigin="50% 50%"
+      borderRadius={radius}
+      background={COLORS.white}
+      boxShadow={
+        `0 2px 5px rgba(13, 16, 22, ${(0.1 * e).toFixed(4)}), ` +
+        `0 10px 24px rgba(13, 16, 22, ${(0.18 * e).toFixed(4)})`
+      }
+    >
+      <Plane plateSrc={PLATE_FILES.p01} crop={flag} pose={inset} />
+      {/* Fades in over identical glyphs, just off the page. */}
+      <Plane
+        plateSrc={PAGE_STRIP_TILES.page1Sharp.src}
+        crop={sharpCrop(flag)}
+        width={flag.width}
+        height={flag.height}
+        pose={inset}
+        opacity={smootherstep(Math.min(1, e / 0.2))}
+      />
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          borderRadius: radius,
+          boxShadow: `inset 0 0 0 2px ${phrase.rim}`,
+          opacity: e * (0.45 + 0.55 * link),
+        }}
+      />
+    </Plane>
+  );
+};
 
 /**
- * Criteria rows (panel-local y) and the phrase each one meets. Lines leave from the panel's left
- * edge: they run backwards in depth, so starting any further in would pass behind the panel.
+ * Criteria rows (panel-local) and the phrase each one meets. Lines leave from just outside the
+ * panel's left edge and just behind it: they run backwards in depth.
  */
-const CONNECTORS = [
-  { id: "population", rowY: 501, flag: KEYWORD_FLAGS.red, draw: 852, retract: 908 },
-  { id: "rct", rowY: 667, flag: KEYWORD_FLAGS.green, draw: 864, retract: 914 },
+const LINKS = [
+  { id: "population", rowY: 501, box: { y: 466, height: 146 }, phrase: PHRASES[0], draw: 836 },
+  { id: "rct", rowY: 667, box: { y: 630, height: 148 }, phrase: PHRASES[1], draw: 852 },
 ] as const;
+const DRAW_FRAMES = 24;
+const DOT = 16;
+
+const AnchorDot: FC<{ readonly at: Vec3; readonly color: string; readonly u: number }> = ({
+  at,
+  color,
+  u,
+}) =>
+  u > 0 ? (
+    <Plane
+      width={DOT}
+      height={DOT}
+      pose={{ x: at.x - DOT / 2, y: at.y - DOT / 2, z: at.z, scale: u }}
+      transformOrigin="50% 50%"
+      borderRadius={DOT / 2}
+      background={color}
+    />
+  ) : null;
 
 export const B3Explode: FC<{ readonly frame: number }> = ({ frame }) => {
   // Four separate controls. Merging any two makes the closed window flash at f732.
   const flatten = ramp(frame, 936, 1024);
-  /** Keyword sheet depth. */
+  /** Keyword phrase lift and magnification. */
   const e = ramp(frame, 744, 828) - flatten;
   /** Criteria panel swinging out from behind the page. */
   const fold = 1 - ramp(frame, 744, 804);
@@ -47,13 +157,30 @@ export const B3Explode: FC<{ readonly frame: number }> = ({ frame }) => {
   /** How closed the app is. At 1 only the paper shows. */
   const c = 1 - flatten;
 
-  const sheetZ = 300 * e + 0.04;
   const panel = {
     x: rightPanel.x - 164 * c - 396 * out,
     y: -60 * out,
     z: 620 * out - 6 * fold + 0.06,
     ry: 180 * fold,
   };
+
+  const letGo = 1 - ramp(frame, 916, 936);
+  const links = LINKS.flatMap(({ phrase, draw, ...link }) => {
+    if (!phrase) return [];
+    const card = phraseAt(phrase, e);
+    return {
+      ...link,
+      color: phrase.rim,
+      phraseId: phrase.id,
+      progress: ramp(frame, draw, draw + DRAW_FRAMES) * letGo,
+      /** The row lights first, then the phrase as the line reaches it. */
+      row: ramp(frame, draw - 6, draw + 12) * letGo,
+      hit: ramp(frame, draw + DRAW_FRAMES - 10, draw + DRAW_FRAMES) * letGo,
+      pulse: Math.sin(Math.PI * ramp(frame, draw - 6, draw + 40)),
+      from: { x: panel.x - 10, y: panel.y + link.rowY, z: panel.z - 8 } satisfies Vec3,
+      to: { x: card.right, y: card.centerY, z: card.pose.z + 4 } satisfies Vec3,
+    };
+  });
 
   return (
     <AppWorld camera={appCameraAt(frame)}>
@@ -71,36 +198,17 @@ export const B3Explode: FC<{ readonly frame: number }> = ({ frame }) => {
       ) : null}
       <Page1Sheet />
 
-      {/* Keyword sheet. At e = 0 it is transparent and its flags sit on identical pixels. */}
-      {e > 0 ? (
-        <>
-          {SHEET_CORNERS.map((corner) => (
-            <Hairline3D
-              key={`${corner.x}-${corner.y}`}
-              from={{ ...corner, z: 0.03 }}
-              to={{ ...corner, z: sheetZ }}
+      {/* The highlighted phrases. At e = 0 they sit on identical pixels, so they just unmount. */}
+      {e > 0
+        ? PHRASES.map((phrase) => (
+            <PhraseCard
+              key={phrase.id}
+              phrase={phrase}
+              e={e}
+              link={links.find((link) => link.phraseId === phrase.id)?.hit ?? 0}
             />
-          ))}
-          <Plane
-            width={SHEET.width}
-            height={SHEET.height}
-            pose={{ x: SHEET.x, y: SHEET.y, z: sheetZ }}
-            borderRadius={HERO_PAGE_SHADOW.borderRadius}
-            background="rgba(255, 255, 255, 0.42)"
-            border="2px solid rgba(37, 99, 235, 0.35)"
-            opacity={e}
-          />
-          {Object.entries(KEYWORD_FLAGS).map(([id, flag]) => (
-            <Plane
-              key={id}
-              plateSrc={PLATE_FILES.p01}
-              crop={flag}
-              pose={{ x: flag.x, y: flag.y, z: sheetZ + 0.04 }}
-              borderRadius={6}
-            />
-          ))}
-        </>
-      ) : null}
+          ))
+        : null}
 
       {/* Criteria panel. Hinged on its left edge, it first shows exactly edge-on. */}
       {out > 0 ? (
@@ -121,27 +229,51 @@ export const B3Explode: FC<{ readonly frame: number }> = ({ frame }) => {
           pose={panel}
           clipPath={panelClip(c)}
           backfaceHidden
-        />
+        >
+          {/* Painted on the panel itself, so the rims add no plane that could cut it. */}
+          {links.map(({ id, box, color, row, pulse }) =>
+            row > 0 ? (
+              <div
+                key={id}
+                style={{
+                  position: "absolute",
+                  left: 12,
+                  top: box.y,
+                  width: rightPanel.width - 24,
+                  height: box.height,
+                  boxSizing: "border-box",
+                  borderRadius: 18,
+                  border: `3px solid ${color}`,
+                  background: `${color}14`,
+                  boxShadow: `inset 0 0 0 ${(5 * pulse).toFixed(3)}px ${color}38`,
+                  opacity: row,
+                }}
+              />
+            ) : null,
+          )}
+        </Plane>
       ) : null}
 
-      {/* Each criterion reaches for its phrase in the full text (offset cleanly off planes so Chrome's 3D BSP never clips the card). */}
-      {CONNECTORS.map(({ id, rowY, flag, draw, retract }) => {
-        const from: Vec3 = { x: panel.x - 10, y: panel.y + rowY, z: panel.z - 8 };
-        const to: Vec3 = {
-          x: flag.x + flag.width,
-          y: flag.y + flag.height / 2,
-          z: sheetZ + 4,
-        };
-        return (
-          <Hairline3D
-            key={id}
-            from={from}
-            to={to}
-            color="rgba(10, 10, 11, 0.55)"
-            progress={ramp(frame, draw, draw + 24) - ramp(frame, retract, retract + 18)}
-          />
-        );
-      })}
+      {/*
+        Each criterion reaches for its phrase. Mounted last: Chrome's BSP splits later planes by
+        earlier ones, so a tilted line can never cut the card or a phrase.
+      */}
+      {links.map(({ id, from, to, color, row, hit }) => (
+        <Fragment key={id}>
+          <AnchorDot at={from} color={color} u={row} />
+          <AnchorDot at={to} color={color} u={hit} />
+        </Fragment>
+      ))}
+      {links.map(({ id, from, to, color, progress }) => (
+        <Hairline3D
+          key={id}
+          from={from}
+          to={to}
+          thickness={4.5}
+          color={color}
+          progress={progress}
+        />
+      ))}
     </AppWorld>
   );
 };

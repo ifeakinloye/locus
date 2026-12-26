@@ -2,13 +2,13 @@ import type { CSSProperties, FC } from "react";
 import { Img, staticFile } from "remotion";
 
 import { twoAiAt } from "../lib/handoffs";
-import { glide, lerp, poseTransform, ramp, type Pose } from "../lib/motion";
+import { clamp, glide, lerp, poseTransform, ramp, smootherstep, type Pose } from "../lib/motion";
 import { PLATE_FILES, PLATE_SIZE, type Box } from "../lib/plates";
 import { APP_THEME, FONTS } from "../lib/tokens";
 import { Plane } from "../three/Plane";
 
 /**
- * The two-AI disagreement result, shared by B5 (split and hold) and B6 (turn over into
+ * The two-AI disagreement result, shared by B5 (peel apart and hold) and B6 (turn over into
  * provider tiles). The faces carry no transform of their own, so both beats draw the
  * same pixels at f2112.
  */
@@ -23,14 +23,13 @@ const PANEL_FILL = APP_THEME.light.tray;
 
 export type AiSide = 1 | 2;
 
-/** Gap between the two cards while they are still stacked on the back of the panel. */
-const STACK_GAP = 16;
-const STACK_OFFSET_Y = (TWO_AI_CARD.height + STACK_GAP) / 2;
 /** Strip center below the card row, group coordinates. */
 const STRIP_REST_Y = TWO_AI_CARD.height / 2 + 40 + DIFFERS_STRIP.height / 2;
-/** Strip center before it rises: fully below the frame. */
-const STRIP_START_Y = 660;
 const STRIP_Z = 60;
+/** Width the strip opens from. */
+const STRIP_SEED_WIDTH = 320;
+/** AI 2's depth while it is still tucked behind AI 1. */
+const TUCK_Z = -18;
 
 /*
  * Plate regions on P14. All of them start right of, or below, the "Screener 1"
@@ -162,54 +161,56 @@ export const DiffersStripFace: FC = () => (
   </div>
 );
 
-export const TWO_AI_SHADOW = "0 24px 60px rgba(13, 16, 22, 0.14), 0 3px 10px rgba(13, 16, 22, 0.08)";
+const shadowAt = (alpha: number): string =>
+  `0 24px 60px rgba(13, 16, 22, ${0.14 * alpha}), 0 3px 10px rgba(13, 16, 22, ${0.08 * alpha})`;
+
+export const TWO_AI_SHADOW = shadowAt(1);
 
 export interface TwoAiPose {
-  /** Screen position of the group center. */
-  readonly centerX: number;
+  /** Screen y of the group center; x is the frame center. */
   readonly centerY: number;
-  readonly z: number;
-  /** Y rotation of the whole result; -180 is turned away, 0 faces the viewer. */
-  readonly turn: number;
   readonly rx: number;
-  /** Card centers relative to the group center (mirrored for the left card). */
+  /** Card centers left and right of the group center. */
   readonly offsetX: number;
-  readonly offsetY: number;
   readonly ryLeft: number;
   readonly ryRight: number;
+  /** Depth of the AI 2 card: behind AI 1 until the two no longer overlap. */
+  readonly zRight: number;
+  /** 0 to 1: AI 2's shadow, which would double AI 1's while they are stacked. */
+  readonly shadowRight: number;
   /** Strip center below the group center. */
   readonly stripY: number;
+  /** 0 to 1: the strip opening from its center. */
+  readonly stripOpen: number;
+  readonly stripOpacity: number;
 }
 
-/** Panel center at f1950 (top left (886, 250), 742×430 at 1.15), before it turns over. */
-export const PANEL_CENTER = { x: 886 + (742 * 1.15) / 2, y: 250 + (430 * 1.15) / 2, z: 60 } as const;
-
 /**
- * The whole B5 path: turn over (1950..1998), split (1992..2034), then the shared hold.
- * From f2034 on this is exactly `twoAiAt`, so B6 starts from `twoAiPoseAt(2112)`.
+ * The B5 path from the stacked pair (f1996): peel apart (1996..2034), then the shared hold.
+ * From f2044 on this is exactly `twoAiAt`, so B6 starts from `twoAiPoseAt(2112)`.
  */
 export function twoAiPoseAt(frame: number): TwoAiPose {
   const rest = twoAiAt(frame);
-  const turnU = ramp(frame, 1950, 1998);
-  // Sideways first, then up and down, so the stacked cards never cross each other.
-  const splitX = ramp(frame, 1992, 2022);
-  const splitY = ramp(frame, 2012, 2034);
-  const lean = ramp(frame, 1992, 2034);
-  // The cards angle only once they are apart; tilted while stacked, their planes cross.
-  const angle = ramp(frame, 2012, 2034);
+  const offsetX = rest.offsetX * ramp(frame, 1996, 2034, glide);
+  // The cards angle by how far apart they are, not by time: tilted while they still
+  // overlap, their planes would cross.
+  const angle = smootherstep(clamp((offsetX - 260) / (rest.offsetX - 260), 0, 1));
+  // AI 2 comes level once the cards are clear of each other (offset >= half a card).
+  const level = smootherstep(
+    clamp((offsetX - TWO_AI_CARD.width / 2) / (rest.offsetX - TWO_AI_CARD.width / 2), 0, 1),
+  );
 
   return {
-    centerX: lerp(PANEL_CENTER.x, 960, turnU),
-    centerY: lerp(PANEL_CENTER.y, rest.centerY, turnU),
-    // Peaks at z 220 halfway through the turn.
-    z: lerp(PANEL_CENTER.z, 0, turnU) + 190 * Math.sin(Math.PI * turnU),
-    turn: 180 * turnU - 180,
-    rx: rest.groupRx * lean,
-    offsetX: rest.offsetX * splitX,
-    offsetY: STACK_OFFSET_Y * (1 - splitY),
+    centerY: rest.centerY,
+    rx: rest.groupRx * ramp(frame, 1996, 2034),
+    offsetX,
     ryLeft: rest.ryLeft * angle,
     ryRight: rest.ryRight * angle,
-    stripY: lerp(STRIP_START_Y, STRIP_REST_Y, ramp(frame, 2012, 2044, glide)),
+    zRight: lerp(TUCK_Z, 0.05, level),
+    shadowRight: clamp(offsetX / 300, 0, 1),
+    stripY: STRIP_REST_Y - 24 * (1 - ramp(frame, 2010, 2044, glide)),
+    stripOpen: ramp(frame, 2010, 2044, glide),
+    stripOpacity: ramp(frame, 2010, 2024),
   };
 }
 
@@ -218,9 +219,9 @@ export function twoAiCardPose(side: AiSide, pose: TwoAiPose): Pose {
   const dir = side === 1 ? -1 : 1;
   return {
     x: dir * pose.offsetX - TWO_AI_CARD.width / 2,
-    y: dir * pose.offsetY - TWO_AI_CARD.height / 2,
+    y: -TWO_AI_CARD.height / 2,
     // Never coplanar, so overlapping shadows sort the same way on every frame.
-    z: side === 1 ? 0 : 0.05,
+    z: side === 1 ? 0 : pose.zRight,
     ry: side === 1 ? pose.ryLeft : pose.ryRight,
   };
 }
@@ -237,37 +238,57 @@ const groupStyle = (pose: Pose): CSSProperties => ({
   transform: poseTransform(pose),
 });
 
-export const TwoAiCards: FC<{ readonly pose: TwoAiPose }> = ({ pose }) => (
-  <div style={groupStyle({ x: pose.centerX, y: pose.centerY, z: pose.z, rx: pose.rx })}>
-    <div style={groupStyle({ x: 0, y: 0, ry: pose.turn })}>
-      {([1, 2] as const).map((side) => (
-        <Plane
-          key={side}
-          width={TWO_AI_CARD.width}
-          height={TWO_AI_CARD.height}
-          pose={twoAiCardPose(side, pose)}
-          transformOrigin="50% 50%"
-          borderRadius={TWO_AI_CARD.radius}
-          boxShadow={TWO_AI_SHADOW}
-          backfaceHidden
-        >
-          <TwoAiCardFace side={side} />
-        </Plane>
-      ))}
-      {/* Mounted only once it has a path on screen; its first pose is below the frame. */}
-      {pose.stripY < STRIP_START_Y ? (
-        <Plane
-          width={DIFFERS_STRIP.width}
-          height={DIFFERS_STRIP.height}
-          pose={{ x: -DIFFERS_STRIP.width / 2, y: pose.stripY - DIFFERS_STRIP.height / 2, z: STRIP_Z }}
-          transformOrigin="50% 50%"
-          borderRadius={DIFFERS_STRIP.radius}
-          boxShadow={TWO_AI_SHADOW}
-          backfaceHidden
+/** The "Differs" pill widening from its center; fully open it is just its face. */
+const DiffersStrip: FC<{ readonly pose: TwoAiPose }> = ({ pose }) => {
+  const width = lerp(STRIP_SEED_WIDTH, DIFFERS_STRIP.width, pose.stripOpen);
+  // The row arrives once the pill is wide enough to hold most of it.
+  const row = ramp(pose.stripOpen, 0.7, 1);
+
+  return (
+    <Plane
+      width={width}
+      height={DIFFERS_STRIP.height}
+      pose={{ x: -width / 2, y: pose.stripY - DIFFERS_STRIP.height / 2, z: STRIP_Z }}
+      transformOrigin="50% 50%"
+      borderRadius={DIFFERS_STRIP.radius}
+      boxShadow={TWO_AI_SHADOW}
+      opacity={pose.stripOpacity}
+      background={PANEL_FILL}
+      backfaceHidden
+    >
+      {row > 0 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: (width - DIFFERS_STRIP.width) / 2,
+            top: 0,
+            opacity: row,
+          }}
         >
           <DiffersStripFace />
-        </Plane>
+        </div>
       ) : null}
-    </div>
+      {pose.stripOpen < 1 ? <Rim radius={DIFFERS_STRIP.radius} /> : null}
+    </Plane>
+  );
+};
+
+export const TwoAiCards: FC<{ readonly pose: TwoAiPose }> = ({ pose }) => (
+  <div style={groupStyle({ x: 960, y: pose.centerY, rx: pose.rx })}>
+    {([1, 2] as const).map((side) => (
+      <Plane
+        key={side}
+        width={TWO_AI_CARD.width}
+        height={TWO_AI_CARD.height}
+        pose={twoAiCardPose(side, pose)}
+        transformOrigin="50% 50%"
+        borderRadius={TWO_AI_CARD.radius}
+        boxShadow={side === 1 ? TWO_AI_SHADOW : shadowAt(pose.shadowRight)}
+        backfaceHidden
+      >
+        <TwoAiCardFace side={side} />
+      </Plane>
+    ))}
+    {pose.stripOpacity > 0 ? <DiffersStrip pose={pose} /> : null}
   </div>
 );

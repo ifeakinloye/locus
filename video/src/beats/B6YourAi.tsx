@@ -1,6 +1,6 @@
 /**
  * B6 · Your AI, your Mac · global f2112..2520.
- * The two AI cards turn over into provider tiles, "Local" grows into the real model list,
+ * The two AI cards turn over into a fan of provider cards, "Local" grows into the real model list,
  * the camera pulls back to the whole app, and one edge turns paper into obsidian.
  */
 import type { FC, ReactNode } from "react";
@@ -27,6 +27,7 @@ import {
   ramp,
   settle,
   smootherstep,
+  smoothstep,
   SPRING_SNAPPY,
   type CursorScript,
 } from "../lib/motion";
@@ -39,35 +40,83 @@ import { Plane } from "../three/Plane";
 const CARD_FILL = APP_THEME.light.card;
 
 // ---------------------------------------------------------------------------
-// Arc
+// Playing-card fan
 // ---------------------------------------------------------------------------
 
-const ARC_RADIUS = 1500;
-const ARC_CENTER = { x: 960, y: 600 } as const;
-const ARC_TILT = 10;
-const TILE = { size: 210, radius: 48 } as const;
-/** Box padding around a shape for its shadow and the name under a tile. */
+const PLAYING_CARD = { width: 236, height: 286, radius: 36 } as const;
+/** The fan swings about a point below the frame; `apexY` is the Local card at rest. */
+const FAN = { apexY: 620, radius: 1480, stackDrop: 40 } as const;
+const PIVOT = { x: 960, y: FAN.apexY + FAN.radius } as const;
+/** Box padding around a shape for its shadow. */
 const BLEED = { x: 110, y: 160 } as const;
+/** The AI cards are face down by here and become ordinary flat cards. */
+const TURNED = 2140;
 
-const ARC = {
-  claude: { angle: -24, slot: -2, out: -84, label: "Claude" },
-  codex: { angle: -12, slot: -1, out: -72, label: "Codex" },
-  local: { angle: 0, slot: 0, out: 0, label: "Local" },
-  antigravity: { angle: 12, slot: 1, out: 72, label: "Antigravity" },
-  openrouter: { angle: 24, slot: 2, out: 84, label: "OpenRouter" },
-} as const satisfies Record<ProviderId, { angle: number; slot: number; out: number; label: string }>;
+/** `delay` staggers the sweep from the center out; `exit` is the angle once Local is picked. */
+const FAN_CARDS = {
+  claude: { angle: -17, z: 0, delay: 8, exit: -34, label: "Claude" },
+  codex: { angle: -8.5, z: 12, delay: 4, exit: -23, label: "Codex" },
+  local: { angle: 0, z: 24, delay: 0, exit: 0, label: "Local" },
+  antigravity: { angle: 8.5, z: 12.2, delay: 4, exit: 23, label: "Antigravity" },
+  openrouter: { angle: 17, z: 0.2, delay: 8, exit: 34, label: "OpenRouter" },
+} as const satisfies Record<ProviderId, { angle: number; z: number; delay: number; exit: number; label: string }>;
 
-/** `translateZ(-R) rotateY(a) translateZ(R)` written out as a position. */
-function onArc(angle: number): { readonly x: number; readonly z: number } {
-  const rad = (angle * Math.PI) / 180;
-  return { x: ARC_RADIUS * Math.sin(rad), z: ARC_RADIUS * (Math.cos(rad) - 1) };
+interface CardState {
+  /** Screen position of the card center. */
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly rx: number;
+  readonly rz: number;
 }
 
-const arcLift = (slot: number): number => -16 * Math.abs(slot) ** 1.6;
+/**
+ * A card's whole path: gathered into one stack, swept out into the fan, breathing while the
+ * cursor travels, then (all but Local) opened wider and tucked away below the frame.
+ */
+function fanCardAt(frame: number, id: ProviderId): CardState {
+  const card = FAN_CARDS[id];
+  const picked = id !== "local";
+  const sweep = ramp(frame, 2136 + card.delay, 2180 + card.delay, glide);
+  // Starts before the sweep lands and is still moving at the click, so nothing ever parks.
+  const breathe = ramp(frame, 2156, 2276, smoothstep);
+  const open = picked ? ramp(frame, 2244, 2278, smootherstep) : 0;
+  const tuck = picked ? ramp(frame, 2248, 2290, smootherstep) : 0;
 
-/** Angle of a tile: at rest on the arc, then thrown outward while Local grows. */
-function angleAt(frame: number, id: ProviderId): number {
-  return lerp(ARC[id].angle, ARC[id].out, ramp(frame, 2244, 2290, smootherstep));
+  const spread = card.angle * sweep + (card.angle / 17) * 0.8 * breathe;
+  const angle = lerp(spread, card.exit, open);
+  const rad = (angle * Math.PI) / 180;
+  const radius = FAN.radius - FAN.stackDrop * (1 - sweep);
+  return {
+    x: PIVOT.x + radius * Math.sin(rad),
+    y: PIVOT.y - radius * Math.cos(rad) - 4 * breathe + 720 * tuck,
+    // Siblings drop behind the growing Local card before it comes down to z 0.
+    z: card.z - (picked ? 140 * ramp(frame, 2244, 2254) : 0),
+    rx: 0,
+    rz: angle,
+  };
+}
+
+/** Claude and Local arrive from the AI cards; the other three wait in the stack. */
+function cardAt(frame: number, id: ProviderId): CardState {
+  const fan = fanCardAt(frame, id);
+  if (id !== "claude" && id !== "local") return fan;
+
+  const join = twoAiPoseAt(frame);
+  const move = ramp(frame, 2112, 2150, smootherstep);
+  // Local lifts over Claude while the two still-turning cards cross.
+  const lift =
+    id === "local"
+      ? 100 * Math.sin(Math.PI * move)
+      : 40 * Math.sin(Math.PI * ramp(frame, 2112, 2140, smootherstep));
+  const startX = id === "claude" ? 960 - join.offsetX : 960 + join.offsetX;
+  return {
+    x: lerp(startX, fan.x, move),
+    y: lerp(join.centerY, fan.y, move),
+    z: lerp(0, fan.z, move) + lift,
+    rx: lerp(join.rx, fan.rx, move),
+    rz: fan.rz,
+  };
 }
 
 const Group: FC<{ readonly x: number; readonly y: number; readonly rx: number; readonly children: ReactNode }> = ({
@@ -116,21 +165,21 @@ const Node: FC<{
   </div>
 );
 
-const TileMark: FC<{ readonly id: ProviderId; readonly height: number; readonly opacity?: number }> = ({
+const CardMark: FC<{ readonly id: ProviderId; readonly height: number; readonly opacity?: number }> = ({
   id,
   height,
   opacity = 1,
 }) => (
   <div style={{ opacity }}>
-    <div style={{ position: "absolute", left: -44, top: -44, width: 88, height: 88 }}>
-      <ProviderGlyph id={id} size={88} />
+    <div style={{ position: "absolute", left: -42, top: -66, width: 84, height: 84 }}>
+      <ProviderGlyph id={id} size={84} />
     </div>
     <div
       style={{
         position: "absolute",
-        left: -150,
-        width: 300,
-        top: height / 2 + 18,
+        left: -PLAYING_CARD.width / 2,
+        width: PLAYING_CARD.width,
+        top: height / 2 - 66,
         textAlign: "center",
         fontFamily: FONTS.ui,
         fontSize: 28,
@@ -139,51 +188,72 @@ const TileMark: FC<{ readonly id: ProviderId; readonly height: number; readonly 
         color: COLORS.ink,
       }}
     >
-      {ARC[id].label}
+      {FAN_CARDS[id].label}
     </div>
   </div>
 );
 
-const TileFace: FC<{ readonly id: ProviderId }> = ({ id }) => (
-  <>
-    <MorphRect width={TILE.size} height={TILE.size} radius={TILE.radius} fill={CARD_FILL} />
-    <TileMark id={id} height={TILE.size} />
-  </>
+/** The 1px edge that keeps overlapping white cards apart. */
+const CardRim: FC<{
+  readonly width: number;
+  readonly height: number;
+  readonly radius: number;
+  readonly opacity?: number;
+}> = ({ width, height, radius, opacity = 1 }) => (
+  <div
+    style={{
+      position: "absolute",
+      left: -width / 2,
+      top: -height / 2,
+      width,
+      height,
+      borderRadius: radius,
+      border: "1px solid rgba(13, 16, 22, 0.10)",
+      boxSizing: "border-box",
+      opacity,
+    }}
+  />
+);
+
+const CardFace: FC<{
+  readonly id: ProviderId;
+  readonly width: number;
+  readonly height: number;
+  readonly radius: number;
+}> = ({ id, width, height, radius }) => (
+  <MorphRect width={width} height={height} radius={radius} fill={CARD_FILL}>
+    <CardMark id={id} height={height} />
+    <CardRim width={width} height={height} radius={radius} />
+  </MorphRect>
 );
 
 // ---------------------------------------------------------------------------
-// The two AI cards turn into tiles (join f2112; faces shared with B5)
+// The two AI cards turn into provider cards (join f2112; faces shared with B5)
 // ---------------------------------------------------------------------------
 
-/** Claude and Local start as the AI cards and turn over into tiles (f2112..2164). */
+/** Claude and Local start as the AI cards and turn over on the way to the stack (f2112..2140). */
 const TurningCard: FC<{ readonly frame: number; readonly id: "claude" | "local"; readonly side: AiSide }> = ({
   frame,
   id,
   side,
 }) => {
   const join = twoAiPoseAt(frame);
-  const turn = ramp(frame, 2112, 2160, smootherstep);
-  const move = ramp(frame, 2112, 2164, smootherstep);
-  const arc = onArc(ARC[id].angle);
-  const startX = side === 1 ? -join.offsetX : join.offsetX;
+  const state = cardAt(frame, id);
+  const turn = ramp(frame, 2112, TURNED, smootherstep);
+  const move = ramp(frame, 2112, 2150, smootherstep);
   const startRy = side === 1 ? join.ryLeft : join.ryRight;
-  // The tile is on the back of the card, so the card ends half a turn past the arc angle.
-  const endRy = ARC[id].angle + (side === 1 ? 180 : -180);
+  // The provider card is on the back, so the AI card ends half a turn round.
+  const endRy = side === 1 ? 180 : -180;
 
+  const width = lerp(TWO_AI_CARD.width, PLAYING_CARD.width, move);
+  const height = lerp(TWO_AI_CARD.height, PLAYING_CARD.height, move);
+  const radius = lerp(TWO_AI_CARD.radius, PLAYING_CARD.radius, move);
   // The face shrinks uniformly; it is edge-on before its shape matters.
-  const fit = Math.min(
-    lerp(TWO_AI_CARD.width, TILE.size, move) / TWO_AI_CARD.width,
-    lerp(TWO_AI_CARD.height, TILE.size, move) / TWO_AI_CARD.height,
-  );
+  const fit = Math.min(width / TWO_AI_CARD.width, height / TWO_AI_CARD.height);
 
   return (
-    <Group x={960} y={lerp(join.centerY, ARC_CENTER.y, move)} rx={lerp(join.rx, ARC_TILT, move)}>
-      <Node
-        x={lerp(startX, arc.x, move)}
-        y={lerp(0, arcLift(ARC[id].slot), move)}
-        z={lerp(0, arc.z, move) + Math.sin(turn * Math.PI) * 90}
-        ry={lerp(startRy, endRy, turn)}
-      >
+    <Group x={960} y={state.y} rx={state.rx}>
+      <Node x={state.x - 960} y={0} z={state.z} ry={lerp(startRy, endRy, turn)}>
         <Plane
           width={TWO_AI_CARD.width}
           height={TWO_AI_CARD.height}
@@ -197,52 +267,41 @@ const TurningCard: FC<{ readonly frame: number; readonly id: "claude" | "local";
         </Plane>
         <Leaf
           pose={{ x: 0, y: 0, z: -0.5, ry: 180 }}
-          width={lerp(TWO_AI_CARD.width, TILE.size, move) + BLEED.x}
-          height={lerp(TWO_AI_CARD.height, TILE.size, move) + BLEED.y}
+          width={width + BLEED.x}
+          height={height + BLEED.y}
           hidden
         >
-            <MorphRect
-              width={lerp(TWO_AI_CARD.width, TILE.size, move)}
-              height={lerp(TWO_AI_CARD.height, TILE.size, move)}
-              radius={lerp(TWO_AI_CARD.radius, TILE.radius, move)}
-              fill={CARD_FILL}
-            />
-            <TileMark id={id} height={lerp(TWO_AI_CARD.height, TILE.size, move)} />
+          <CardFace id={id} width={width} height={height} radius={radius} />
         </Leaf>
       </Node>
     </Group>
   );
 };
 
-/** A tile resting on the arc. `rise` (0..1) rolls it up from below the frame. */
-const ArcTile: FC<{ readonly frame: number; readonly id: ProviderId; readonly rise?: number }> = ({
-  frame,
-  id,
-  rise = 1,
-}) => {
-  const angle = angleAt(frame, id);
-  const { x, z } = onArc(angle);
+/** A provider card lying flat in the stack or the fan. */
+const FanCard: FC<{ readonly frame: number; readonly id: ProviderId }> = ({ frame, id }) => {
+  const state = cardAt(frame, id);
+  // The three that are not AI cards come up underneath the deck as it closes.
+  const opacity = id === "claude" || id === "local" ? 1 : ramp(frame, 2140, 2152);
   return (
-    <Group x={ARC_CENTER.x} y={ARC_CENTER.y} rx={ARC_TILT}>
+    <Group x={960} y={state.y} rx={state.rx}>
       <Leaf
-        pose={{ x, y: arcLift(ARC[id].slot) + (1 - rise) * 660, z, rx: -50 * (1 - rise), ry: angle }}
-        width={TILE.size + BLEED.x}
-        height={TILE.size + BLEED.y}
+        opacity={opacity}
+        pose={{ x: state.x - 960, y: 0, z: state.z, rz: state.rz }}
+        width={PLAYING_CARD.width + BLEED.x}
+        height={PLAYING_CARD.height + BLEED.y}
       >
-        <TileFace id={id} />
+        <CardFace id={id} {...PLAYING_CARD} />
       </Leaf>
     </Group>
   );
 };
 
-const RISING = [
-  { id: "codex", start: 2116 },
-  { id: "antigravity", start: 2124 },
-  { id: "openrouter", start: 2132 },
-] as const;
+/** Siblings of Local that need no turn. */
+const STACKED = ["codex", "antigravity", "openrouter"] as const;
 
 // ---------------------------------------------------------------------------
-// Local tile -> model list -> Settings -> app window
+// Local card -> model list -> Settings -> app window
 // ---------------------------------------------------------------------------
 
 const CARD_ZOOM = 1.15;
@@ -262,6 +321,8 @@ const lerpBox = (a: Box, b: Box, u: number): Box => ({
 interface ModelShape {
   readonly cx: number;
   readonly cy: number;
+  readonly z: number;
+  readonly rx: number;
   readonly width: number;
   readonly height: number;
   readonly radius: number;
@@ -279,14 +340,17 @@ function modelShapeAt(frame: number): ModelShape {
   const pull = ramp(frame, 2376, 2432, smootherstep);
 
   if (frame < 2376) {
-    const width = lerp(TILE.size, CARD.width * CARD_ZOOM, grow);
+    const from = cardAt(frame, "local");
+    const width = lerp(PLAYING_CARD.width, CARD.width * CARD_ZOOM, grow);
     const scale = width / CARD.width;
     return {
-      cx: CARD_CENTER.x,
-      cy: lerp(ARC_CENTER.y, CARD_CENTER.y, grow),
+      cx: lerp(from.x, CARD_CENTER.x, grow),
+      cy: lerp(from.y, CARD_CENTER.y, grow),
+      z: from.z * (1 - grow),
+      rx: from.rx * (1 - grow),
       width,
-      height: lerp(TILE.size, CARD.height * CARD_ZOOM, grow),
-      radius: lerp(TILE.radius, RADIUS.card * CARD_ZOOM, grow),
+      height: lerp(PLAYING_CARD.height, CARD.height * CARD_ZOOM, grow),
+      radius: lerp(PLAYING_CARD.radius, RADIUS.card * CARD_ZOOM, grow),
       scale,
       plateX: -(CARD.x + CARD.width / 2) * scale,
       plateY: -(CARD.y + CARD.height / 2) * scale,
@@ -316,6 +380,8 @@ function modelShapeAt(frame: number): ModelShape {
   return {
     cx,
     cy,
+    z: 0,
+    rx: 0,
     width,
     height,
     radius: clipRadius * zoom,
@@ -358,7 +424,6 @@ const ModelHighlight: FC<{ readonly frame: number; readonly shape: ModelShape }>
 
 const ModelWindow: FC<{ readonly frame: number }> = ({ frame }) => {
   const shape = modelShapeAt(frame);
-  const grow = ramp(frame, 2244, 2292, glide);
   const press =
     settle(frame - 2234, VIDEO.fps, SPRING_SNAPPY, 6) - settle(frame - 2242, VIDEO.fps, SPRING_SNAPPY, 14);
   const plates = ramp(frame, 2248, 2272);
@@ -366,9 +431,9 @@ const ModelWindow: FC<{ readonly frame: number }> = ({ frame }) => {
   const { clip, scale, plateX, plateY } = shape;
 
   return (
-    <Group x={shape.cx} y={shape.cy} rx={ARC_TILT * (1 - grow)}>
+    <Group x={shape.cx} y={shape.cy} rx={shape.rx}>
       <Leaf
-        pose={{ x: 0, y: 0, scale: 1 - 0.05 * press }}
+        pose={{ x: 0, y: 0, z: shape.z, scale: 1 - 0.05 * press }}
         width={shape.width + BLEED.x}
         height={shape.height + BLEED.y}
       >
@@ -401,8 +466,16 @@ const ModelWindow: FC<{ readonly frame: number }> = ({ frame }) => {
             />
           </div>
           <ModelHighlight frame={frame} shape={shape} />
+          {frame < 2264 ? (
+            <CardRim
+              width={shape.width}
+              height={shape.height}
+              radius={shape.radius}
+              opacity={1 - ramp(frame, 2244, 2264)}
+            />
+          ) : null}
         </MorphRect>
-        <TileMark id="local" height={TILE.size} opacity={1 - ramp(frame, 2244, 2258)} />
+        <CardMark id="local" height={PLAYING_CARD.height} opacity={1 - ramp(frame, 2244, 2258)} />
       </Leaf>
     </Group>
   );
@@ -446,7 +519,7 @@ const CURSOR: CursorScript = {
 };
 
 export const B6YourAi: FC<{ readonly frame: number }> = ({ frame }) => {
-  const turning = frame < 2164;
+  const turning = frame < TURNED;
   const drop = ramp(frame, 2112, 2146, smootherstep);
   const join = twoAiPoseAt(frame);
   const wipeX =
@@ -472,18 +545,14 @@ export const B6YourAi: FC<{ readonly frame: number }> = ({ frame }) => {
         </Group>
       ) : null}
 
-      {/* Rising tiles start below the frame; thrown tiles end past its sides (f2292). */}
+      {/* The siblings are tucked below the frame by f2290. */}
       {frame < 2292 ? (
         <>
-          {RISING.map(({ id, start }) => (
-            <ArcTile key={id} frame={frame} id={id} rise={ramp(frame, start, start + 32, glide)} />
+          {STACKED.map((id) => (
+            <FanCard key={id} frame={frame} id={id} />
           ))}
-          {/* f2164 swaps each turned card for a flat tile on identical pixels. */}
-          {turning ? (
-            <TurningCard frame={frame} id="claude" side={1} />
-          ) : (
-            <ArcTile frame={frame} id="claude" />
-          )}
+          {/* f2140 swaps each turned card for a flat one on identical pixels. */}
+          {turning ? <TurningCard frame={frame} id="claude" side={1} /> : <FanCard frame={frame} id="claude" />}
         </>
       ) : null}
 

@@ -94,6 +94,40 @@ export const PageImage: FC<{ readonly plate: PaperPlate }> = ({ plate }) => (
   />
 );
 
+/** Citation type and the mark slot before it. `RecordPill` shares both so its words land in place. */
+export const CITATION_TEXT = {
+  fontFamily: FONTS.ui,
+  fontSize: 26,
+  fontWeight: 600,
+  letterSpacing: "-0.015em",
+  whiteSpace: "nowrap",
+} as const;
+export const FOOT_MARK = { size: 24, gap: 8 } as const;
+
+/** Green "matched" tick. `draw` 0 to 1 pops the disc, then strokes the tick. */
+const MatchCheck: FC<{ readonly draw: number }> = ({ draw }) => (
+  <svg
+    width={FOOT_MARK.size}
+    height={FOOT_MARK.size}
+    viewBox="0 0 24 24"
+    style={{ display: "block", flex: "none", overflow: "visible" }}
+  >
+    <circle cx="12" cy="12" r={11 * Math.min(1, draw * 2)} fill={COLORS.greenLight} />
+    <path
+      d="M 7 12.4 L 10.6 16 L 17.2 8.8"
+      fill="none"
+      stroke={COLORS.white}
+      strokeWidth="2.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      pathLength={1}
+      strokeDasharray="1 1"
+      strokeDashoffset={1 - Math.max(0, draw * 2 - 1)}
+      opacity={draw > 0.5 ? 1 : 0}
+    />
+  </svg>
+);
+
 /**
  * The 74px foot: messy filename rolls up into the citation. Both lines are always mounted;
  * the foot's own `overflow: hidden` covers whichever line is out of the window.
@@ -101,8 +135,10 @@ export const PageImage: FC<{ readonly plate: PaperPlate }> = ({ plate }) => (
 export const PaperFoot: FC<{
   readonly paper: Paper;
   readonly roll: number;
+  /** 0 to 1 draw of the green match tick beside the citation. */
+  readonly check?: number;
   readonly textOpacity?: number;
-}> = ({ paper, roll, textOpacity = 1 }) => {
+}> = ({ paper, roll, check = 0, textOpacity = 1 }) => {
   const line = {
     position: "absolute",
     left: 0,
@@ -144,15 +180,18 @@ export const PaperFoot: FC<{
       <div
         style={{
           ...line,
-          fontFamily: FONTS.ui,
-          fontWeight: 600,
-          letterSpacing: "-0.015em",
+          ...CITATION_TEXT,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: FOOT_MARK.gap,
           color: COLORS.ink,
           opacity: textOpacity,
           transform: poseTransform({ x: 0, y: (1 - roll) * PAPER_CARD.foot }),
         }}
       >
-        {paper.citation}
+        <MatchCheck draw={check} />
+        <span>{paper.citation}</span>
       </div>
     </div>
   );
@@ -162,9 +201,10 @@ export const PaperFoot: FC<{
 export const PaperCard: FC<{
   readonly paper: Paper;
   readonly roll: number;
+  readonly check?: number;
   readonly pose: Pose;
   readonly backfaceHidden?: boolean;
-}> = ({ paper, roll, pose, backfaceHidden = false }) => (
+}> = ({ paper, roll, check = 0, pose, backfaceHidden = false }) => (
   <div
     style={{
       position: "absolute",
@@ -207,7 +247,7 @@ export const PaperCard: FC<{
       </div>
     </div>
     <div style={{ position: "absolute", left: 0, top: PAPER_CARD.pageHeight }}>
-      <PaperFoot paper={paper} roll={roll} />
+      <PaperFoot paper={paper} roll={roll} check={check} />
     </div>
   </div>
 );

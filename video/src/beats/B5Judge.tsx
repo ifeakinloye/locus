@@ -2,7 +2,13 @@ import type { CSSProperties, FC } from "react";
 import { useVideoConfig } from "remotion";
 
 import { HERO_PAGE_SHADOW } from "../components/PaperCard";
-import { PANEL_CENTER, TwoAiCards, twoAiPoseAt } from "../components/TwoAiCards";
+import {
+  TWO_AI_CARD,
+  TWO_AI_SHADOW,
+  TwoAiCardFace,
+  TwoAiCards,
+  twoAiPoseAt,
+} from "../components/TwoAiCards";
 import { appCameraAt } from "../lib/handoffs";
 import {
   SPRING_BRACKET,
@@ -26,13 +32,17 @@ const MENDEZ_REST = { x: 190, y: 226, scale: 0.5 } as const;
 
 const PANEL_CROP: Box = { x: 2138, y: 96, width: 742, height: 430 };
 const PANEL = { width: PANEL_CROP.width * 1.15, height: PANEL_CROP.height * 1.15, radius: 28 } as const;
-/** Gap between the page's right edge (the hinge) and the open panel. */
-const PANEL_GAP = 886 - (MENDEZ_REST.x + 1280 * MENDEZ_REST.scale);
+/** Open panel: top left of the drawer at rest. */
+const PANEL_REST = { x: 886, y: 250, z: 60 } as const;
 
 /** Matches `Stage`. */
 const PERSPECTIVE = 2400;
 
-const PANEL_SHADOW = "0 24px 60px rgba(13, 16, 22, 0.14), 0 3px 10px rgba(13, 16, 22, 0.08)";
+/** Keycaps and page leave together, then the panel peels into two at `STACKED`. */
+const EXIT = { start: 1950, end: 1996 } as const;
+const STACKED = 1996;
+
+const exitAt = (frame: number): number => ramp(frame, EXIT.start, EXIT.end, glide);
 
 const groupStyle = (pose: Pose): CSSProperties => ({
   position: "absolute",
@@ -46,90 +56,74 @@ const groupStyle = (pose: Pose): CSSProperties => ({
 });
 
 // ---------------------------------------------------------------------------
-// Page 2 of Lindholm: B4's own sheet in B4's camera, hinged on its left edge
+// Page 2 of Lindholm: B4's own sheet in B4's camera, filed away down and to the left
 // ---------------------------------------------------------------------------
 
-const TurningPage: FC<{ readonly frame: number }> = ({ frame }) => {
+/** Screen px; far enough that the sheet and its shadow are fully off the frame. */
+const FILE_AWAY = { x: -1600, y: 90, z: -240, ry: 14, rz: -7 } as const;
+
+const FiledPage: FC<{ readonly frame: number }> = ({ frame }) => {
   const { page2Top } = PAGE_STRIP_TILES;
-  const turn = ramp(frame, 1752, 1812);
-  const slide = -700 * ramp(frame, 1782, 1812);
-  // World units, scaled by the camera zoom: 4 is about z 2 on screen. At f1716 the pose is
-  // exactly Page2Sheet's own, so the join with B4 holds.
+  const u = ramp(frame, 1752, 1812, glide);
+  // World units, scaled by the camera zoom. At f1716 the pose is exactly Page2Sheet's
+  // own (the pivot does not matter at rest), so the join with B4 holds.
   const pose: Pose = {
-    x: page2Top.x + slide / LOOSE.scale,
-    y: page2Top.y,
-    z: 0.02 + 4 * ramp(frame, 1716, 1752),
-    ry: -165 * turn,
+    x: page2Top.x + (FILE_AWAY.x * u) / LOOSE.scale,
+    y: page2Top.y + (FILE_AWAY.y * u) / LOOSE.scale,
+    z: 0.02 + (FILE_AWAY.z * u) / LOOSE.scale,
+    ry: FILE_AWAY.ry * u,
+    rz: FILE_AWAY.rz * u,
   };
 
   return (
     <AppWorld camera={appCameraAt(frame)}>
-      <Page2Sheet pose={pose} backfaceHidden />
-      {/* Plain white back, visible only past edge-on. */}
-      <div style={groupStyle(pose)}>
-        <Plane
-          width={page2Top.width}
-          height={page2Top.height}
-          pose={{ x: 0, y: 0, z: 0.5, ry: 180 }}
-          transformOrigin="50% 50%"
-          borderRadius={HERO_PAGE_SHADOW.borderRadius}
-          boxShadow={HERO_PAGE_SHADOW.boxShadow}
-          opacity={HERO_PAGE_SHADOW.opacity}
-          backfaceHidden
-        />
-        <Plane
-          width={page2Top.width}
-          height={page2Top.height}
-          pose={{ x: 0, y: 0, z: -0.5, ry: 180 }}
-          transformOrigin="50% 50%"
-          borderRadius={HERO_PAGE_SHADOW.borderRadius}
-          background={COLORS.white}
-          backfaceHidden
-        />
-      </div>
+      <Page2Sheet pose={pose} transformOrigin="50% 50%" backfaceHidden />
     </AppWorld>
   );
 };
 
 // ---------------------------------------------------------------------------
-// Mendez page and its evidence panel
+// Mendez page: comes forward from under the filed sheet
 // ---------------------------------------------------------------------------
 
-interface MendezState {
-  readonly x: number;
-  readonly y: number;
-  readonly scale: number;
-}
-
-function mendezAt(frame: number): MendezState {
-  const move = ramp(frame, 1776, 1830, glide);
+/** Center-pivot pose of the Mendez page on the stage. */
+function mendezAt(frame: number): Required<Pick<Pose, "x" | "y" | "z" | "rz" | "scale">> {
+  const forward = ramp(frame, 1760, 1826, glide);
+  const slide = ramp(frame, 1774, 1828, glide);
   // Height settles first, so the page is clear of the headline as its words arrive.
-  const sink = ramp(frame, 1776, 1822, glide);
+  const sink = ramp(frame, 1768, 1820, glide);
+  const exit = exitAt(frame);
+  const scale = lerp(LOOSE.scale, MENDEZ_REST.scale, slide) * lerp(0.9, 1, forward);
+  const { width, height } = REGIONS.page1;
+  const centerX = lerp(
+    LOOSE.x + (width * LOOSE.scale) / 2,
+    MENDEZ_REST.x + (width * MENDEZ_REST.scale) / 2,
+    slide,
+  );
+  const centerY = lerp(
+    LOOSE.y + (height * LOOSE.scale) / 2,
+    MENDEZ_REST.y + (height * MENDEZ_REST.scale) / 2,
+    sink,
+  );
+
   return {
-    x: lerp(LOOSE.x, MENDEZ_REST.x, move),
-    y: lerp(LOOSE.y, MENDEZ_REST.y, sink),
-    scale: lerp(LOOSE.scale, MENDEZ_REST.scale, move),
+    x: centerX - width / 2 - 1060 * exit,
+    y: centerY - height / 2 + 60 * (1 - forward) + 140 * exit,
+    z: -280 * (1 - forward) - 160 * exit,
+    rz: -4 * exit,
+    scale,
   };
 }
 
-/**
- * The pile sits well behind the turning sheet: that sheet's shadow reaches behind its own
- * plane once it rotates, and Chrome drops tiles where two planes then cross.
- */
-const PILE_Z = -160;
-
-/** A pose at depth `z` that projects onto the same screen rect as (x, y, scale) at z 0. */
-function atDepth(x: number, y: number, scale: number, z: number): Pose {
-  const k = (PERSPECTIVE - z) / PERSPECTIVE;
-  return { x: 960 + (x - 960) * k, y: 540 + (y - 540) * k, z, scale: scale * k };
+/** Where the Mendez page's right edge lands on screen: the mouth of the evidence drawer. */
+function mendezRightEdge(frame: number): number {
+  const page = mendezAt(frame);
+  const right = page.x + (REGIONS.page1.width / 2) * (1 + page.scale);
+  return 960 + ((right - 960) * PERSPECTIVE) / (PERSPECTIVE - page.z);
 }
-
-/** Keycaps and page leave together, fully below the frame by f1990. */
-const dropAt = (frame: number): number => 960 * ramp(frame, 1950, 1990);
 
 const MendezPage: FC<{ readonly frame: number }> = ({ frame }) => {
   const page = mendezAt(frame);
-  const y = page.y + dropAt(frame);
   // Swaps on the key press; only the decision pill and the evidence highlights differ.
   const revealed = frame >= 1872;
 
@@ -139,7 +133,8 @@ const MendezPage: FC<{ readonly frame: number }> = ({ frame }) => {
       <Plane
         width={REGIONS.page1.width}
         height={REGIONS.page1.height}
-        pose={atDepth(page.x, y, page.scale, PILE_Z - 1)}
+        pose={{ ...page, z: page.z - 1 }}
+        transformOrigin="50% 50%"
         borderRadius={HERO_PAGE_SHADOW.borderRadius}
         boxShadow={HERO_PAGE_SHADOW.boxShadow}
         opacity={HERO_PAGE_SHADOW.opacity * ramp(frame, 1752, 1776)}
@@ -148,74 +143,129 @@ const MendezPage: FC<{ readonly frame: number }> = ({ frame }) => {
         key={revealed ? "p17" : "p16"}
         plateSrc={revealed ? PLATE_FILES.p17 : PLATE_FILES.p16}
         crop={REGIONS.page1}
-        pose={atDepth(page.x, y, page.scale, PILE_Z)}
+        pose={page}
+        transformOrigin="50% 50%"
         borderRadius={HERO_PAGE_SHADOW.borderRadius}
       />
     </>
   );
 };
 
-const centered = (z: number, rx = 0): Pose => ({
-  x: -PANEL.width / 2,
-  y: -PANEL.height / 2,
+// ---------------------------------------------------------------------------
+// Evidence panel: a drawer out of the page, then the card AI 1 and AI 2 peel from
+// ---------------------------------------------------------------------------
+
+const centered = (width: number, height: number, z: number, rx = 0): Pose => ({
+  x: -width / 2,
+  y: -height / 2,
   z,
   rx,
 });
 
 /**
- * The evidence panel: swings out from behind the page, loses its blinded cover, then turns
- * over. Its back is `TwoAiCards`, turned by the same angle minus 180°.
+ * Clip that hides everything left of the screen line `edge`, in the local px of a panel
+ * centered on (cx, z) and turned by `ry`. Negative values leave the shadow alone.
  */
+function drawerClip(edge: number, cx: number, z: number, ry: number): string {
+  const rad = (ry * Math.PI) / 180;
+  const e = edge - 960;
+  // Solve 960 + (cx + u cos - 960) P / (P - z + u sin) = edge for u.
+  const u =
+    (e * (PERSPECTIVE - z) - PERSPECTIVE * (cx - 960)) /
+    (PERSPECTIVE * Math.cos(rad) - e * Math.sin(rad));
+  const left = Math.max(-100, u + PANEL.width / 2);
+  return `inset(-100px -100px -100px ${left.toFixed(3)}px)`;
+}
+
 const EvidencePanel: FC<{ readonly frame: number }> = ({ frame }) => {
-  const open = ramp(frame, 1776, 1830);
-  const page = mendezAt(frame);
-  const hingeX = page.x + 1280 * page.scale;
-  const back = twoAiPoseAt(frame);
-  const turning = frame >= 1950;
-  const centerX = turning ? back.centerX : hingeX + PANEL_GAP + PANEL.width / 2;
-  const centerY = turning ? back.centerY : PANEL_CENTER.y;
-  const z = turning ? back.z : PANEL_CENTER.z * open;
+  const open = ramp(frame, 1778, 1830, glide);
+  const go = exitAt(frame);
+  const edge = mendezRightEdge(Math.min(frame, EXIT.start));
+  const left = lerp(edge - PANEL.width, PANEL_REST.x, open);
+
+  const centerX = lerp(left + PANEL.width / 2, 960, go);
+  const centerY = lerp(PANEL_REST.y + PANEL.height / 2, twoAiPoseAt(frame).centerY, go);
+  // Lifts out of the page, then arcs toward the viewer on its way to the center.
+  const z =
+    lerp(lerp(-10, PANEL_REST.z, open), 0, go) + 120 * Math.sin(Math.PI * go);
+  const ry = -10 * (1 - open);
+
+  // P17 panel to the AI 1 card: resize, let the old face go, bring the new one in.
+  const morph = ramp(frame, 1956, 1986);
+  const width = lerp(PANEL.width, TWO_AI_CARD.width, morph);
+  const height = lerp(PANEL.height, TWO_AI_CARD.height, morph);
+  // Barely overlapped, so the two sets of text never read on top of each other.
+  const oldFace = 1 - ramp(frame, 1972, 1985);
+  const newFace = ramp(frame, 1982, STACKED);
+
   const shade = 96 * ramp(frame, 1874, 1912);
+  const clip = open < 1 ? { clipPath: drawerClip(edge, centerX, z, ry) } : {};
 
   return (
-    <div style={groupStyle({ x: hingeX, y: 0, ry: 180 * (1 - open) })}>
-      <div style={groupStyle({ x: centerX - hingeX, y: centerY, z, ry: back.turn + 180 })}>
+    <div style={groupStyle({ x: centerX, y: centerY, z, ry })}>
+      <Plane
+        width={width}
+        height={height}
+        pose={centered(width, height, -1)}
+        borderRadius={PANEL.radius}
+        boxShadow={TWO_AI_SHADOW}
+        opacity={ramp(open, 0, 0.3)}
+        backfaceHidden
+        {...clip}
+      />
+      {/* Mounted while the blinded cover still hides it completely. */}
+      {frame >= 1860 ? (
         <Plane
+          width={width}
+          height={height}
+          pose={centered(width, height, 0)}
+          transformOrigin="50% 50%"
+          borderRadius={PANEL.radius}
+          background={APP_THEME.light.tray}
+          backfaceHidden
+        >
+          {newFace > 0 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: (width - TWO_AI_CARD.width) / 2,
+                top: (height - TWO_AI_CARD.height) / 2,
+                opacity: newFace,
+              }}
+            >
+              <TwoAiCardFace side={1} />
+            </div>
+          ) : null}
+          {oldFace > 0 ? (
+            <Plane
+              plateSrc={PLATE_FILES.p17}
+              crop={PANEL_CROP}
+              width={PANEL.width}
+              height={PANEL.height}
+              // Narrows with the card, so its right column is never cut off.
+              pose={{ x: 0, y: 0, scale: width / PANEL.width }}
+              borderRadius={PANEL.radius}
+              border={`1px solid ${APP_THEME.light.hairline}`}
+              opacity={oldFace}
+            />
+          ) : null}
+        </Plane>
+      ) : null}
+      {/* Unmounted past edge-on (rx 96), where its back is culled. */}
+      {frame < 1912 ? (
+        <Plane
+          plateSrc={PLATE_FILES.p16}
+          crop={PANEL_CROP}
           width={PANEL.width}
           height={PANEL.height}
-          pose={centered(-1)}
+          pose={centered(PANEL.width, PANEL.height, 1, shade)}
+          transformOrigin="50% 0%"
           borderRadius={PANEL.radius}
-          boxShadow={PANEL_SHADOW}
+          border={`1px solid ${APP_THEME.light.hairline}`}
           backfaceHidden
+          {...clip}
         />
-        {/* Mounted while the blinded cover still hides it completely. */}
-        {frame >= 1860 ? (
-          <Plane
-            plateSrc={PLATE_FILES.p17}
-            crop={PANEL_CROP}
-            width={PANEL.width}
-            height={PANEL.height}
-            pose={centered(0)}
-            borderRadius={PANEL.radius}
-            border={`1px solid ${APP_THEME.light.hairline}`}
-            backfaceHidden
-          />
-        ) : null}
-        {/* Unmounted past edge-on (rx 96), where its back is culled. */}
-        {frame < 1912 ? (
-          <Plane
-            plateSrc={PLATE_FILES.p16}
-            crop={PANEL_CROP}
-            width={PANEL.width}
-            height={PANEL.height}
-            pose={centered(1, shade)}
-            transformOrigin="50% 0%"
-            borderRadius={PANEL.radius}
-            border={`1px solid ${APP_THEME.light.hairline}`}
-            backfaceHidden
-          />
-        ) : null}
-      </div>
+      ) : null}
     </div>
   );
 };
@@ -238,13 +288,14 @@ const DecisionKeys: FC<{ readonly frame: number }> = ({ frame }) => {
   const down = settle(frame - 1872, fps, SPRING_BRACKET, 10);
   const release = settle(frame - 1886, fps, SPRING_BRACKET, 16);
   const press = down * (1 - release);
+  const exit = exitAt(frame);
 
   return (
     <>
       {KEYS.map((entry, index) => {
         const enter = ramp(frame, 1800 + index * 4, 1826 + index * 4, glide);
         // Starts below the frame.
-        const y = KEY_Y + 330 * (1 - enter) + dropAt(frame);
+        const y = KEY_Y + 330 * (1 - enter) + 360 * exit;
         const chosen = entry.key === "U" && frame >= 1872;
         const travel = entry.key === "U" ? press : 0;
 
@@ -258,7 +309,7 @@ const DecisionKeys: FC<{ readonly frame: number }> = ({ frame }) => {
               display: "flex",
               alignItems: "center",
               gap: 16,
-              transform: poseTransform({ x: entry.x, y }),
+              transform: poseTransform({ x: entry.x - 880 * exit, y, z: -160 * exit, rz: -4 * exit }),
             }}
           >
             <div
@@ -303,14 +354,13 @@ const DecisionKeys: FC<{ readonly frame: number }> = ({ frame }) => {
 /** B5 · Judge for yourself · f1716..2112 (and f2112 itself, for the join with B6). */
 export const B5Judge: FC<{ readonly frame: number }> = ({ frame }) => (
   <>
-    {/* Under the Lindholm sheet until it turns. */}
-    {frame < 1990 ? <MendezPage frame={frame} /> : null}
+    {/* Starts fully behind the Lindholm sheet. */}
+    {frame >= 1746 && frame < EXIT.end ? <MendezPage frame={frame} /> : null}
     {/* Gone once it has left the frame to the left. */}
-    {frame < 1812 ? <TurningPage frame={frame} /> : null}
-    {/* Mounts edge-on and turned away; its back faces the viewer after f1998. */}
-    {frame >= 1776 && frame < 1998 ? <EvidencePanel frame={frame} /> : null}
-    {/* Mounts facing away. */}
-    {frame >= 1950 ? <TwoAiCards pose={twoAiPoseAt(frame)} /> : null}
-    {frame >= 1800 && frame < 1990 ? <DecisionKeys frame={frame} /> : null}
+    {frame < 1812 ? <FiledPage frame={frame} /> : null}
+    {/* Mounts fully inside the drawer mouth; becomes the AI 1 card. */}
+    {frame >= 1778 && frame < STACKED ? <EvidencePanel frame={frame} /> : null}
+    {frame >= STACKED ? <TwoAiCards pose={twoAiPoseAt(frame)} /> : null}
+    {frame >= 1800 && frame < EXIT.end ? <DecisionKeys frame={frame} /> : null}
   </>
 );

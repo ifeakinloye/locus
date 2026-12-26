@@ -14,6 +14,9 @@ import {
   FOLDER_PAPER_SCALE,
   FOLDER_SLOTS,
   FolderPocket,
+  RECORD_PILL,
+  RECORD_SOURCES,
+  RecordPill,
   SOURCE_CARD,
   SourceCard,
   type FolderSlot,
@@ -47,23 +50,32 @@ const DECK: readonly [DeckSlot, DeckSlot, DeckSlot, DeckSlot] = [
 /** The card faces, folder papers and pocket mount at ry = 180°, where backfaces are hidden. */
 const FACES_IN = 318;
 
+/**
+ * Where the three exports wait while their records leave: below the PDF row, centered on the
+ * gaps between papers, with every record that will be picked still in frame.
+ */
+const EXPORT_REST = { x: [588, 960, 1332], top: 852, scale: 0.8 } as const;
+
 function deckPose(frame: number, index: number, slot: DeckSlot, doc: BlueDocState) {
   const fan = ramp(frame, 318, 348, glide);
   const flip = ramp(frame, 318 + index * 6, 348 + index * 6, smootherstep);
   const isFolder = slot.kind === "folder";
-  // The three exports leave first; the folder waits until its last paper is out.
+  // The folder leaves once its last paper is out; the exports stay until all four records match.
   const drop = isFolder
     ? ramp(frame, 468, 540, smootherstep)
-    : ramp(frame, 436 + index * 4, 508 + index * 4, smootherstep);
+    : ramp(frame, 548 + index * 4, 592 + index * 4, smootherstep);
   const back = ramp(frame, 436, 456, smootherstep);
+  const rest = isFolder ? 0 : ramp(frame, 432 + index * 3, 470 + index * 3, glide);
+  const restY = EXPORT_REST.top + (SOURCE_CARD.height / 2) * EXPORT_REST.scale;
 
   return {
-    cx: doc.cx + slot.dx * fan,
-    cy: doc.cy + slot.dy * fan + 760 * drop,
+    cx: lerp(doc.cx + slot.dx * fan, EXPORT_REST.x[index] ?? doc.cx, rest),
+    cy: lerp(doc.cy + slot.dy * fan, restY, rest) + (isFolder ? 760 : 300) * drop,
+    scale: lerp(1, EXPORT_REST.scale, rest),
     // Stacked 0.6 px apart, lifted toward the viewer while turning over.
     z: doc.z - 0.6 * index + 160 * Math.sin(Math.PI * flip) - 30 * back,
     ry: 180 * (1 - flip),
-    rz: slot.rz * fan,
+    rz: slot.rz * fan * (1 - rest),
     flip,
     drop,
   };
@@ -109,12 +121,16 @@ const DeckCard: FC<{ readonly frame: number; readonly index: number; readonly sl
               z: pose.z,
               ry: pose.ry,
               rz: pose.rz,
+              scale: pose.scale,
             }),
             backfaceVisibility: "hidden",
             WebkitBackfaceVisibility: "hidden",
           }}
         >
-          <SourceCard kind={slot.kind} />
+          <SourceCard
+            kind={slot.kind}
+            picked={RECORD_SOURCES.map((_, i) => ramp(frame, landAt(i) - 46, landAt(i) - 34))}
+          />
         </div>
       ) : null}
     </>
@@ -180,6 +196,123 @@ const PocketPlane: FC<{ readonly frame: number }> = ({ frame }) => {
 };
 
 // ---------------------------------------------------------------------------
+// Records
+// ---------------------------------------------------------------------------
+
+/** Frame record `index` seats in its PDF's foot. The match clicks in `sfx-stem` use the same frames. */
+const landAt = (index: number): number => 502 + index * 8;
+/** Frames a record spends climbing from its export to the foot. */
+const CLIMB = 30;
+
+/** Center of every resting paper's foot. */
+const FOOT_Y = ROW_Y + PAPER_CARD.height / 2 - PAPER_CARD.foot / 2;
+
+/** The record rises off its row in the export, swings across, then climbs into the PDF's foot. */
+function recordPose(frame: number, index: number) {
+  const record = RECORD_SOURCES[index] ?? RECORD_SOURCES[0];
+  const deckIndex = DECK.findIndex((slot) => slot.kind === record.kind);
+  const card = deckPose(frame, deckIndex, DECK[deckIndex] ?? DECK[0], blueDocAt(frame));
+  const land = landAt(index);
+  // Across finishes first, so the last stretch into the foot is straight up.
+  const across = ramp(frame, land - 34, land - 7, glide);
+  const up = ramp(frame, land - CLIMB, land, smootherstep);
+  const rowY = record.rowTop + record.rowHeight / 2 - SOURCE_CARD.height / 2;
+
+  return {
+    cx: lerp(card.cx, ROW_X[index] ?? ROW_X[0], across),
+    cy: lerp(card.cy + rowY * card.scale, FOOT_Y, up),
+    // Parallel to the papers and always in front of them.
+    z: lerp(card.z + 4, 3, up) + 70 * Math.sin(Math.PI * up),
+    scale: lerp(0.74, 1, across),
+  };
+}
+
+/** The arriving record pushes the filename out: the roll is the pill's own last 74 px of travel. */
+const rollAt = (frame: number, index: number): number => {
+  // Until it climbs, the record is wherever its export is, which can be level with the foot.
+  if (frame <= landAt(index) - CLIMB) return 0;
+  return 1 - Math.min(1, Math.max(0, (recordPose(frame, index).cy - FOOT_Y) / PAPER_CARD.foot));
+};
+
+const checkAt = (frame: number, index: number): number =>
+  ramp(frame, landAt(index) + 8, landAt(index) + 24);
+
+const FlyingRecord: FC<{ readonly frame: number; readonly index: number }> = ({ frame, index }) => {
+  const land = landAt(index);
+  const record = RECORD_SOURCES[index];
+  const slot = FOLDER_SLOTS[index];
+  const opacity = ramp(frame, land - 44, land - 34) * (1 - ramp(frame, land + 6, land + 15));
+  if (!record || !slot || opacity <= 0) return null;
+  const pose = recordPose(frame, index);
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: RECORD_PILL.width,
+        height: RECORD_PILL.height,
+        transformOrigin: "50% 50%",
+        transform: poseTransform({
+          x: pose.cx - RECORD_PILL.width / 2,
+          y: pose.cy - RECORD_PILL.height / 2,
+          z: pose.z,
+          scale: pose.scale,
+        }),
+        opacity,
+      }}
+    >
+      <RecordPill
+        record={record}
+        citation={slot.paper.citation}
+        detail={1 - ramp(frame, land + 1, land + 8)}
+      />
+    </div>
+  );
+};
+
+/** One green ring leaving the foot as its record seats. SVG, so the moving edge stays subpixel. */
+const MatchRing: FC<{ readonly frame: number; readonly index: number }> = ({ frame, index }) => {
+  const u = ramp(frame, landAt(index) - 2, landAt(index) + 30, glide);
+  if (u <= 0 || u >= 1) return null;
+  const grow = 16 * u;
+  const pad = 24;
+  const { width, foot } = PAPER_CARD;
+
+  return (
+    <svg
+      width={width + 2 * pad}
+      height={foot + 2 * pad}
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        display: "block",
+        transformOrigin: "50% 50%",
+        transform: poseTransform({
+          x: (ROW_X[index] ?? ROW_X[0]) - width / 2 - pad,
+          y: FOOT_Y - foot / 2 - pad,
+          z: 2,
+        }),
+        opacity: Math.min(1, u * 5) * (1 - u),
+      }}
+    >
+      <rect
+        x={pad - grow}
+        y={pad - grow}
+        width={width + 2 * grow}
+        height={foot + 2 * grow}
+        rx={PAPER_CARD.radius + grow}
+        fill="none"
+        stroke={COLORS.greenLight}
+        strokeWidth="4"
+      />
+    </svg>
+  );
+};
+
+// ---------------------------------------------------------------------------
 // Papers
 // ---------------------------------------------------------------------------
 
@@ -196,7 +329,8 @@ function flightPose(frame: number, index: number, slot: FolderSlot) {
     ry: from.ry,
     rz: from.rz * (1 - u),
     z: from.z * (1 - u) + 140 * arc,
-    roll: ramp(frame, 480 + index * 8, 504 + index * 8, smootherstep),
+    roll: rollAt(frame, index),
+    check: checkAt(frame, index),
   };
 }
 
@@ -214,6 +348,7 @@ const RowPaper: FC<{ readonly frame: number; readonly index: 1 | 2 | 3 }> = ({ f
     <PaperCard
       paper={OTHER_PAPERS[index - 1] ?? slot.paper}
       roll={pose.roll}
+      check={pose.check}
       backfaceHidden={frame < 660}
       pose={{
         x: pose.cx - PAPER_CARD.width / 2 + 30 * index * fall,
@@ -337,6 +472,7 @@ const HeroPaper: FC<{ readonly frame: number }> = ({ frame }) => {
           <PaperFoot
             paper={LINDHOLM}
             roll={flight.roll}
+            check={flight.check}
             textOpacity={1 - ramp(lift, 0, 0.3, smootherstep)}
           />
         </div>
@@ -412,5 +548,11 @@ export const B2Import: FC<{ readonly frame: number }> = ({ frame }) => (
     <RowPaper frame={frame} index={2} />
     <RowPaper frame={frame} index={3} />
     <PocketPlane frame={frame} />
+    {RECORD_SOURCES.map((record, index) => (
+      <MatchRing key={record.author} frame={frame} index={index} />
+    ))}
+    {RECORD_SOURCES.map((record, index) => (
+      <FlyingRecord key={record.author} frame={frame} index={index} />
+    ))}
   </>
 );
