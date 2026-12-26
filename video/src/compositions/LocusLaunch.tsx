@@ -1,68 +1,69 @@
-import type { FC } from "react";
-import { AbsoluteFill, Audio, Sequence, staticFile } from "remotion";
+import { useEffect, type FC } from "react";
+import { AbsoluteFill, Audio, prefetch, staticFile, useCurrentFrame } from "remotion";
 
+import { B1Intro } from "../beats/B1Intro";
+import { B2Import } from "../beats/B2Import";
+import { B3Explode } from "../beats/B3Explode";
+import { B4Verify } from "../beats/B4Verify";
+import { B5Judge } from "../beats/B5Judge";
+import { B6YourAi } from "../beats/B6YourAi";
+import { B7Export } from "../beats/B7Export";
 import { CanvasBackdrop } from "../components/CanvasBackdrop";
 import { FilmGrain } from "../components/FilmGrain";
+import { Headline } from "../components/Headline";
+import { ALL_V7_ASSETS } from "../lib/plates";
+import { BEATS } from "../lib/timeline";
 import { COLORS } from "../lib/tokens";
-import { Act1HookAndReveal } from "../scenes/Act1HookAndReveal";
-import { Act2ProtocolAndSpeed } from "../scenes/Act2ProtocolAndSpeed";
-import { Act3AscendingVerdicts } from "../scenes/Act3AscendingVerdicts";
-import { Act4VerifiedQuotes } from "../scenes/Act4VerifiedQuotes";
-import { Act5HumanDecision } from "../scenes/Act5HumanDecision";
-import { Act6ProvidersAndLocal } from "../scenes/Act6ProvidersAndLocal";
-import { Act7RigorAndExport } from "../scenes/Act7RigorAndExport";
-import { Act8DarkWipeAndOutro } from "../scenes/Act8DarkWipeAndOutro";
+import { Stage } from "../three/Stage";
 
 /**
- * Locus Product Launch Film (v6 · Wave 2 Sign-Off) — 56.0s (3360 frames @ 60fps, 1920x1080).
+ * Locus Product Launch Film (v7) — 48.0s (2880 frames @ 60fps, 1920×1080).
  *
- * Persistent warm alabaster `<CanvasBackdrop>` sits cleanly behind Acts 1–7 so there are
- * ZERO black flashes and ZERO dead empty-canvas dips; adjacent sequences overlap smoothly
- * by 12–28 frames for unbroken spatial continuity across the entire 56-second film.
+ * "Follow one document": the blue page inside the Locus icon lifts out, becomes the headline
+ * highlight, fans into import cards, becomes Lindholm's real PDF, separates into 3D evidence
+ * layers while the app physically folds open around it, walks through 4 ascending criteria
+ * verdicts into a continuous van Wijk & Nuij pan straight to the exact PDF quote, turns like
+ * a page into blinded screening & two-AI comparison, flips into provider tiles & offline local
+ * Apple Silicon models ("0 bytes"), wipes seamlessly to dark mode, deals out PRISMA/Covidence
+ * exports, and tucks the papers right back behind the Locus icon's L pocket.
+ *
+ * Zero `<Sequence>` cuts for picture, zero animated `filter: blur`, zero landing snaps.
  */
 export const LocusLaunch: FC = () => {
+  const frame = useCurrentFrame();
+
+  // Preload all plates and icon SVG once so Studio playback never flashes.
+  useEffect(() => {
+    const handles = ALL_V7_ASSETS.map((rel) => prefetch(staticFile(rel)));
+    return () => {
+      for (const h of handles) {
+        h.free();
+      }
+    };
+  }, []);
+
   return (
     <AbsoluteFill style={{ background: COLORS.paper }}>
-      {/* Shared persistent warm studio canvas behind Acts 1–7 (eliminates black flashes completely!) */}
-      <Sequence from={0} durationInFrames={3010} name="Persistent Light Canvas">
-        <CanvasBackdrop appearance="light" washPair="amber-sage" />
-      </Sequence>
+      {/* Paper canvas sits OUTSIDE Stage so negative-Z planes (Mendez z=-160, B7 dark window z=-700) stay unobstructed */}
+      <CanvasBackdrop appearance="light" washPair="amber-sage" />
 
-      {/* Independent, 5-second-swappable calming felt-piano bed & frame-locked tactile SFX stems (with -1.2 dBTP headroom) */}
+      {/* Independent 48 kHz calming felt-piano & frame-locked ascending-chime SFX stems */}
       <Audio src={staticFile("audio/music-stem.wav")} volume={0.78} />
       <Audio src={staticFile("audio/sfx-stem.wav")} volume={0.86} />
 
-      <Sequence from={0} durationInFrames={424} name="Act 1 · Hook & Continuous Window Reveal">
-        <Act1HookAndReveal />
-      </Sequence>
+      {/* Single root 3D perspective stage; each beat is a pure function of global `frame` */}
+      <Stage>
+        {frame >= BEATS.b1Intro.start && frame < BEATS.b1Intro.end ? <B1Intro frame={frame} /> : null}
+        {frame >= BEATS.b2Import.start && frame < BEATS.b2Import.end ? <B2Import frame={frame} /> : null}
+        {frame >= BEATS.b3Explode.start && frame < BEATS.b3Explode.end ? <B3Explode frame={frame} /> : null}
+        {frame >= BEATS.b4Verify.start && frame < BEATS.b4Verify.end ? <B4Verify frame={frame} /> : null}
+        {frame >= BEATS.b5Judge.start && frame < BEATS.b5Judge.end ? <B5Judge frame={frame} /> : null}
+        {frame >= BEATS.b6YourAi.start && frame < BEATS.b6YourAi.end ? <B6YourAi frame={frame} /> : null}
+        {frame >= BEATS.b7Export.start && frame < BEATS.b7Export.end ? <B7Export frame={frame} /> : null}
+      </Stage>
 
-      <Sequence from={408} durationInFrames={536} name="Act 2 · Protocol & Native Speed">
-        <Act2ProtocolAndSpeed />
-      </Sequence>
-
-      <Sequence from={918} durationInFrames={522} name="Act 3 · Ascending Criteria Verdicts">
-        <Act3AscendingVerdicts />
-      </Sequence>
-
-      <Sequence from={1424} durationInFrames={496} name="Act 4 · Verified Quotes Peak">
-        <Act4VerifiedQuotes />
-      </Sequence>
-
-      <Sequence from={1908} durationInFrames={350} name="Act 5 · One-Key Human Decision">
-        <Act5HumanDecision />
-      </Sequence>
-
-      <Sequence from={2230} durationInFrames={440} name="Act 6 · Providers & Local Mac">
-        <Act6ProvidersAndLocal />
-      </Sequence>
-
-      <Sequence from={2658} durationInFrames={352} name="Act 7 · Rigor & PRISMA Export">
-        <Act7RigorAndExport />
-      </Sequence>
-
-      <Sequence from={2998} durationInFrames={362} name="Act 8 · Dark Wipe & Outro">
-        <Act8DarkWipeAndOutro />
-      </Sequence>
+      {/* Single authoritative Headline layer synced to timeline.ts */}
+      <Headline frame={frame} />
 
       <FilmGrain opacity={0.028} />
     </AbsoluteFill>

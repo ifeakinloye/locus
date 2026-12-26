@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-Procedural studio audio & SFX synthesizer for the 56.0s (3360-frame) Locus Launch Film (v3).
+Procedural studio audio & SFX synthesizer for the 48.0s (2880-frame) Locus Launch Film (v7).
 
 Generates TWO clean, 100% original, independently swappable 48 kHz 16-bit stereo WAV stems:
   1. video/public/audio/music-stem.wav — Warm, calming minimalist ambient felt-piano & Rhodes pad
-     in D major 9th (serene, tactile, zero harsh drums; hushes before criteria verdicts & "0 bytes",
-     blooms wide for verified quotes & Light->Dark wipe, resolves gently on Dmaj9).
-  2. video/public/audio/sfx-stem.wav   — Frame-locked tactile sound cues tightly choreographed
-     to all 8 acts of v3, featuring the signature ascending musical progression across the
-     criteria verdicts (Act 3) and pentatonic provider arc (Act 6).
+     in D major 9th (continuous seamless pad envelope, hushes before criteria verdicts & "0 bytes",
+     blooms for verified quotes & Light->Dark wipe, resolves richly on Dmaj9 at f2724).
+  2. video/public/audio/sfx-stem.wav   — Frame-locked tactile cues strictly synced to all 7 beats
+     of v7, preserving the signature ascending criteria-verdict chimes (D4 -> A4 -> B4 -> D5 -> E5+A5)
+     and pentatonic provider arc.
 """
 
 import math
@@ -18,7 +18,7 @@ import numpy as np
 
 SR = 48000
 FPS = 60
-TOTAL_FRAMES = 3360
+TOTAL_FRAMES = 2880
 DURATION = TOTAL_FRAMES / FPS
 N = int(SR * DURATION)
 
@@ -79,7 +79,6 @@ def felt_piano(freq: float, dur: float, velocity: float = 0.65) -> np.ndarray:
         + 0.24 * np.sin(2 * math.pi * freq * 2.0008 * t) * np.exp(-t * 3.0)
         + 0.06 * np.sin(2 * math.pi * freq * 3.0015 * t) * np.exp(-t * 5.2)
     ) * attack * decay
-    # Soft felt hammer thump
     h_len = min(n, int(SR * 0.022))
     hammer = lowpass(rng.standard_normal(h_len), 680.0) * np.exp(-np.arange(h_len) / (SR * 0.006)) * 0.09
     sig[:h_len] += hammer
@@ -177,11 +176,10 @@ def studio_reverb(buf: np.ndarray, wet: float = 0.24) -> np.ndarray:
 
 
 def build_music_stem() -> np.ndarray:
-    """Warm, calming minimalist ambient felt-piano + lush Dmaj9 harmonic bed."""
+    """Warm, calming minimalist ambient felt-piano + continuous Dmaj9 harmonic bed (48.0s)."""
     buf = np.zeros((N, 2), dtype=np.float64)
     t = np.arange(N) / SR
 
-    # Continuous lush warm Rhodes/string pad in Dmaj9 (D3, A3, D4, E4, F#4)
     pad_freqs = [146.83, 220.00, 293.66, 329.63, 369.99]
     pad_l = np.zeros(N)
     pad_r = np.zeros(N)
@@ -194,173 +192,177 @@ def build_music_stem() -> np.ndarray:
     pad_l = lowpass(pad_l, 960.0)
     pad_r = lowpass(pad_r, 960.0)
 
-    # Smooth calming dynamic arc across the 8 acts (hushes before Act 3 verdicts & Act 6 "0 bytes")
+    # Strictly continuous piecewise-linear pad envelope (every segment joins with ZERO step!)
+    knots = [
+        (0, 0.24),
+        (300, 0.50),
+        (1040, 0.60),
+        (1130, 0.10),
+        (1150, 0.08),
+        (1310, 0.54),
+        (1716, 0.84),
+        (1736, 0.70),
+        (2112, 0.56),
+        (2388, 0.50),
+        (2412, 0.22),
+        (2448, 0.28),
+        (2520, 0.80),
+        (2540, 0.70),
+        (2700, 0.52),
+        (2724, 0.66),
+        (2860, 0.05),
+        (2880, 0.00),
+    ]
     env = np.zeros(N)
-    def ramp(f0: int, f1: int, v0: float, v1: float):
+    for (f0, v0), (f1, v1) in zip(knots[:-1], knots[1:]):
         a, b = f_to_idx(f0), min(N, f_to_idx(f1))
         if b > a:
             env[a:b] = np.linspace(v0, v1, b - a)
 
-    ramp(0, 170, 0.24, 0.34)       # Act 1a calm hook
-    ramp(170, 200, 0.34, 0.62)     # Act 1b window bloom
-    ramp(200, 930, 0.62, 0.56)     # Act 2 protocol & speed
-    ramp(930, 956, 0.56, 0.10)     # Act 3 gentle hush before verdicts
-    ramp(956, 988, 0.10, 0.08)     # Act 3 quiet breath
-    ramp(988, 1010, 0.08, 0.52)    # Act 3 verdicts bloom
-    ramp(1010, 1440, 0.52, 0.64)
-    ramp(1440, 1920, 0.64, 0.84)   # Act 4 verified quotes — widest calming harmony
-    ramp(1920, 2250, 0.72, 0.58)   # Act 5 human decision
-    ramp(2250, 2548, 0.58, 0.52)   # Act 6 providers & local
-    ramp(2548, 2568, 0.52, 0.24)   # Act 6 "0 bytes" serene stillness
-    ramp(2568, 2670, 0.24, 0.30)
-    ramp(2670, 3000, 0.54, 0.62)   # Act 7 rigor & PRISMA
-    ramp(3000, 3180, 0.58, 0.86)   # Act 8 Light->Dark luminous swell
-    ramp(3180, 3224, 0.86, 0.48)   # Act 8 collapse into icon
-    ramp(3224, 3330, 0.64, 0.06)   # Act 8 graceful Dmaj9 decay
-    ramp(3330, 3360, 0.06, 0.0)
-
     buf[:, 0] += pad_l * env * 0.52
     buf[:, 1] += pad_r * env * 0.52
 
-    # Gentle, unhurried felt-piano chord voicings (every ~2–3s, breathing calmly!)
+    # Felt-piano chords per STORYBOARD_V7.md Section 4 (no chords between f1060 and f1302)
     chords = [
-        # Act 1: Dmaj9 open fifths -> warm bloom on window reveal
-        (8,    [146.83, 293.66, 369.99, 440.00], 3.2, -4.0),
-        (182,  [73.42, 146.83, 220.00, 329.63, 369.99], 3.8, -3.5),
-        # Act 2: light warm cycling arpeggio under Protocol + Flips (D -> Gmaj7 -> Bm7 -> Aadd9)
-        (420,  [146.83, 293.66, 369.99, 587.33], 2.8, -5.0),
-        (540,  [196.00, 293.66, 369.99, 493.88], 2.8, -5.5),
-        (660,  [123.47, 246.94, 369.99, 440.00], 2.6, -5.0),
-        (780,  [110.00, 220.00, 329.63, 493.88], 2.6, -5.5),
-        # Act 3: quiet anchor after verdicts finish (f1155)
-        (1155, [146.83, 220.00, 329.63, 369.99, 440.00], 3.6, -4.0),
-        # Act 4: lush calming wide chords for verified quotes
-        (1445, [146.83, 293.66, 369.99, 440.00, 659.25], 3.8, -4.0),
-        (1685, [110.00, 220.00, 329.63, 440.00, 587.33], 3.8, -4.0),
-        # Act 5: calm focus under Decision Island -> warm lift on settle
-        (1926, [146.83, 220.00, 369.99], 2.6, -5.5),
-        (2145, [196.00, 293.66, 369.99, 493.88], 2.5, -5.0),
-        # Act 6: airy lift on providers -> quiet bass under local
-        (2256, [146.83, 293.66, 329.63, 440.00], 3.0, -5.0),
-        (2445, [110.00, 220.00, 369.99], 2.4, -5.5),
-        # Act 7: warm grounded chords for Two-AI + PRISMA
-        (2676, [123.47, 246.94, 329.63, 440.00], 2.8, -5.0),
-        (2838, [146.83, 220.00, 369.99, 587.33], 2.8, -4.5),
-        # Act 8: serene breath -> Light/Dark midpoint resonance -> rich sustained Dmaj9 tonic resolution
-        (3005, [146.83, 220.00, 369.99], 2.8, -4.5),
-        (3095, [110.00, 220.00, 329.63, 440.00], 2.6, -4.5),
-        (3222, [73.42, 146.83, 220.00, 329.63, 369.99, 587.33], 3.4, -2.0),
-        (3258, [146.83, 293.66, 369.99, 440.00], 2.8, -4.5),
+        (6,    [146.83, 293.66, 369.99, 440.00], 3.0, -4.0),         # B1 opening Dmaj9
+        (112,  [73.42, 146.83, 220.00, 329.63, 369.99], 3.4, -3.5),  # B1 highlight lands
+        (306,  [146.83, 293.66, 369.99, 587.33], 2.8, -5.0),         # B2 deck fans
+        (440,  [196.00, 293.66, 369.99, 493.88], 2.8, -5.2),         # B2 folder opens
+        (560,  [123.47, 246.94, 369.99, 440.00], 2.6, -5.0),         # B2 names settled
+        (668,  [110.00, 220.00, 329.63, 493.88], 2.6, -5.2),         # B2 lift to B3
+        (756,  [146.83, 293.66, 369.99, 440.00], 2.8, -4.8),         # B3 explode
+        (900,  [196.00, 293.66, 369.99, 493.88], 2.6, -5.2),         # B3 hold
+        (1024, [110.00, 220.00, 329.63, 440.00], 2.2, -5.8),         # B3 fold open (before hush)
+        # Quiet breath for ascending chimes f1060..1302
+        (1312, [146.83, 220.00, 329.63, 369.99, 440.00], 3.4, -4.0), # B4 suggestion settle
+        (1450, [146.83, 293.66, 369.99, 440.00, 659.25], 3.6, -3.8), # B4 quote 1
+        (1596, [110.00, 220.00, 329.63, 440.00, 587.33], 3.6, -3.8), # B4 quote 2
+        (1762, [146.83, 220.00, 369.99], 2.8, -5.2),                 # B5 page turn
+        (1890, [196.00, 293.66, 369.99, 493.88], 2.6, -5.0),         # B5 blind reveal
+        (1984, [123.47, 246.94, 329.63, 440.00], 2.8, -5.0),         # B5 two AIs
+        (2120, [146.83, 293.66, 329.63, 440.00], 2.8, -5.0),         # B6 provider arc
+        (2256, [110.00, 220.00, 369.99], 2.6, -5.5),                 # B6 local models
+        (2458, [146.83, 220.00, 329.63, 369.99], 2.8, -4.5),         # B6 dark wipe
+        (2540, [146.83, 220.00, 369.99, 587.33], 2.8, -4.5),         # B7 export fan
+        (2650, [110.00, 220.00, 329.63, 440.00], 2.4, -4.8),         # B7 tuck begin
+        (2724, [73.42, 146.83, 220.00, 329.63, 369.99, 587.33], 3.2, -2.2),  # B7 rich Dmaj9 resolution
     ]
     for start_f, notes, dur, db in chords:
         for i, nf in enumerate(notes):
             pan = (i - (len(notes) - 1) / 2.0) * 0.16
             add_stereo(buf, start_f + i * 3, felt_piano(nf, dur, 0.58), gain_db=db, pan=pan)
 
-    # Gentle sparse high felt-piano melody notes in Acts 2 & 4 (calming, unobtrusive)
+    # Sparse gentle felt-piano upper melody notes in B2 and B4
     melody = [
-        (465, 659.25), (510, 587.33), (585, 739.99), (630, 587.33),
-        (715, 659.25), (825, 587.33),
-        (1545, 739.99), (1605, 659.25), (1780, 587.33), (1840, 659.25),
+        (370, 659.25), (412, 587.33), (500, 739.99), (604, 587.33),
+        (1490, 739.99), (1540, 659.25), (1650, 587.33), (1690, 659.25),
     ]
     for fr, nf in melody:
-        add_stereo(buf, fr, felt_piano(nf, 1.5, 0.40), gain_db=-8.5, pan=0.14)
+        add_stereo(buf, fr, felt_piano(nf, 1.4, 0.38), gain_db=-8.5, pan=0.14)
 
     buf = studio_reverb(buf, wet=0.28)
-    fa, fb = f_to_idx(3325), f_to_idx(3356)
+    fa, fb = f_to_idx(2848), f_to_idx(2876)
     buf[fa:fb] *= np.linspace(1.0, 0.0, fb - fa)[:, None]
     buf[fb:] = 0.0
     return buf
 
 
 def build_sfx_stem() -> np.ndarray:
-    """Crisp, musical tactile cues locked frame-for-frame to all 8 acts of v3."""
+    """Frame-locked tactile cues strictly matching STORYBOARD_V7.md."""
     buf = np.zeros((N, 2), dtype=np.float64)
 
-    # Act 1 (0..420): subtle amber shimmer + warm window landing bloom
-    add_stereo(buf, 30, paper_brush(0.32, 1900.0), gain_db=-10.0)
-    add_stereo(buf, 174, soft_whoosh(0.45, rise=True), gain_db=-10.0)
-    add_stereo(buf, 184, soft_thump(105.0, 48.0, 0.30), gain_db=-4.5)
+    # B1 · Intro (f0..300)
+    add_stereo(buf, 66, paper_brush(0.30, 1900.0), gain_db=-10.0)
+    add_stereo(buf, 112, soft_thump(105.0, 48.0, 0.28), gain_db=-6.0)
+    add_stereo(buf, 204, wooden_click(1250.0, 210.0, 0.06), gain_db=-9.0)
 
-    # Act 2 (420..930): Protocol criteria gentle ticks + 3 PDF fan card brushes + 3 unhurried J/K flips
-    for i, hz in enumerate([369.99, 440.00, 493.88, 587.33]):
-        add_stereo(buf, 438 + i * 7, warm_bell(hz, 0.25, 0.18), gain_db=-11.0, pan=-0.28)
-    for fr, hz, pan in [(430, 1650, 0.05), (438, 1900, 0.22), (446, 2150, 0.38)]:
-        add_stereo(buf, fr, paper_brush(0.18, hz), gain_db=-8.5, pan=pan)
-    add_stereo(buf, 658, soft_whoosh(0.38, rise=False), gain_db=-10.5)
-    # 3 unhurried J / J / K instant paper flips (bf=84, 142, 198 -> global f740, f798, f854)
-    for fr, hz in [(740, 440.0), (798, 493.88), (854, 587.33)]:
-        add_stereo(buf, fr, mech_key(loud=False), gain_db=-5.5, pan=-0.10)
-        add_stereo(buf, fr + 1, paper_brush(0.11, 2400.0), gain_db=-11.5, pan=0.10)
-        add_stereo(buf, fr + 2, warm_bell(hz, 0.22, 0.14), gain_db=-12.0, pan=0.15)
-
-    # Act 3 (930..1440): SIGNATURE ASCENDING VERDICT PROGRESSION! (User's #1 favorite moment!)
-    # Global frames: f990 (Not met), f1029 (Met A4), f1068 (Met B4), f1107 (Met D5), f1155 (Suggestion E5+A5!)
-    add_stereo(buf, 990, soft_thump(120.0, 56.0, 0.26), gain_db=-2.5, pan=0.18)
-    add_stereo(buf, 990, warm_bell(293.66, 0.45, 0.16), gain_db=-5.5, pan=0.18)   # D4 warm low anchor
-    add_stereo(buf, 1029, warm_bell(440.00, 0.48, 0.26), gain_db=-4.0, pan=0.22)  # A4 crisp ascending!
-    add_stereo(buf, 1068, warm_bell(493.88, 0.50, 0.28), gain_db=-3.5, pan=0.22)  # B4 higher!
-    add_stereo(buf, 1107, warm_bell(587.33, 0.56, 0.30), gain_db=-3.0, pan=0.22)  # D5 brighter!
-    add_stereo(buf, 1155, glass_chime([659.25, 880.00], 1.1), gain_db=-5.5, pan=0.20)  # E5+A5 resolve on Suggestion!
-    # Poised cursor click on p. 1 (Act 3 starts f918, click at local f446 = global f1364)
-    add_stereo(buf, 1364, wooden_click(1650.0, 240.0, 0.065), gain_db=-1.5, pan=0.15)
-
-    # Act 4 (1440..1920): Verified Quotes Peak — marker sweeps + crystalline quote chimes!
-    add_stereo(buf, 1458, paper_brush(0.40, 1650.0), gain_db=-7.5)
-    add_stereo(buf, 1482, glass_chime([587.33, 880.00], 1.6), gain_db=-2.5)       # p. 1 chime (D5+A5)
-    add_stereo(buf, 1658, soft_whoosh(0.42, rise=True), gain_db=-8.5)
-    add_stereo(buf, 1692, paper_brush(0.42, 1850.0), gain_db=-7.5)
-    add_stereo(buf, 1722, glass_chime([783.99, 1174.66], 1.7), gain_db=-2.0)      # p. 2 chime (G5+D6, up a fourth!)
-
-    # Act 5 (1908..2250): Island lift -> crisp tactile mechanical Exclude E strike -> paper settles!
-    add_stereo(buf, 1916, soft_whoosh(0.32, rise=True), gain_db=-10.0)
-    add_stereo(buf, 2050, mech_key(loud=True), gain_db=0.5)                       # Crisp tactile Exclude E tap!
-    add_stereo(buf, 2052, warm_bell(329.63, 0.35, 0.15), gain_db=-7.5)
-    add_stereo(buf, 2080, paper_brush(0.28, 1950.0), gain_db=-6.5)
-    add_stereo(buf, 2142, wooden_click(960.0, 170.0), gain_db=-7.0)
-
-    # Act 6 (2250..2670): 5-note ascending pentatonic provider arc -> local model ticks -> "0 bytes" deep anchor
+    # B2 · Import (f300..732)
     for fr, hz, pan in [
-        (2250, 440.00, -0.40),
-        (2256, 493.88, -0.20),
-        (2262, 587.33, 0.00),
-        (2268, 659.25, 0.20),
-        (2274, 739.99, 0.40),
+        (330, 369.99, -0.35),
+        (336, 440.00, -0.12),
+        (342, 493.88, 0.12),
+        (348, 587.33, 0.35),
+    ]:
+        add_stereo(buf, fr, warm_bell(hz, 0.28, 0.18), gain_db=-11.0, pan=pan)
+    for fr, hz, pan in [
+        (440, 1650.0, -0.30),
+        (448, 1850.0, -0.10),
+        (456, 2050.0, 0.10),
+        (464, 2250.0, 0.30),
+    ]:
+        add_stereo(buf, fr, paper_brush(0.18, hz), gain_db=-8.5, pan=pan)
+    for fr, pan in [(504, -0.30), (512, -0.10), (520, 0.10), (528, 0.30)]:
+        add_stereo(buf, fr, wooden_click(1450.0, 210.0, 0.055), gain_db=-10.5, pan=pan)
+    add_stereo(buf, 664, soft_whoosh(0.45, rise=True), gain_db=-9.0)
+
+    # B3 · Explode & Fold Open (f732..1036)
+    add_stereo(buf, 744, soft_whoosh(0.55, rise=True), gain_db=-12.0)
+    add_stereo(buf, 852, warm_bell(440.00, 0.24, 0.18), gain_db=-13.0, pan=0.10)
+    add_stereo(buf, 864, warm_bell(587.33, 0.24, 0.18), gain_db=-13.0, pan=0.15)
+    add_stereo(buf, 944, paper_brush(0.32, 1700.0), gain_db=-8.0)
+    add_stereo(buf, 1022, soft_thump(105.0, 48.0, 0.28), gain_db=-6.0)
+
+    # B4 · Verify (f1036..1716) — PROTECTED ASCENDING CHIMES!
+    add_stereo(buf, 1120, wooden_click(1550.0, 230.0, 0.065), gain_db=-2.5, pan=0.15)  # Analyze paper
+    add_stereo(buf, 1152, soft_thump(120.0, 56.0, 0.26), gain_db=-2.5, pan=0.18)
+    add_stereo(buf, 1152, warm_bell(293.66, 0.45, 0.16), gain_db=-5.5, pan=0.18)       # D4  Not met
+    add_stereo(buf, 1188, warm_bell(440.00, 0.48, 0.26), gain_db=-4.0, pan=0.22)       # A4  Met
+    add_stereo(buf, 1224, warm_bell(493.88, 0.50, 0.28), gain_db=-3.5, pan=0.22)       # B4  Met
+    add_stereo(buf, 1260, warm_bell(587.33, 0.56, 0.30), gain_db=-3.0, pan=0.22)       # D5  Met
+    add_stereo(buf, 1302, glass_chime([659.25, 880.00], 1.1), gain_db=-5.5, pan=0.20)  # E5+A5 Suggestion
+    add_stereo(buf, 1368, wooden_click(1650.0, 240.0, 0.065), gain_db=-1.5, pan=-0.10) # p. 1
+    add_stereo(buf, 1440, paper_brush(0.38, 1650.0), gain_db=-8.0)                     # quote 1 highlight
+    add_stereo(buf, 1464, glass_chime([587.33, 880.00], 1.6), gain_db=-2.5)            # quote, p. 1
+    add_stereo(buf, 1524, soft_whoosh(0.42, rise=True), gain_db=-9.5)                  # scroll to p. 2
+    add_stereo(buf, 1584, paper_brush(0.40, 1850.0), gain_db=-8.0)                     # quote 2 highlight
+    add_stereo(buf, 1626, glass_chime([783.99, 1174.66], 1.7), gain_db=-2.0)           # quote, p. 2
+
+    # B5 · Judge (f1716..2112)
+    add_stereo(buf, 1754, paper_brush(0.32, 1800.0), gain_db=-7.5, pan=-0.15)
+    add_stereo(buf, 1872, mech_key(loud=True), gain_db=-1.0)                           # U press
+    add_stereo(buf, 1880, warm_bell(329.63, 0.42, 0.18), gain_db=-6.5)                 # E4 reveal bell
+    add_stereo(buf, 1956, paper_brush(0.28, 2000.0), gain_db=-8.0)                     # card turn
+    add_stereo(buf, 2004, warm_bell(440.00, 0.40, 0.18), gain_db=-7.5, pan=-0.22)      # A4 AI 1
+    add_stereo(buf, 2016, warm_bell(466.16, 0.40, 0.18), gain_db=-7.5, pan=0.22)       # Bb4 AI 2 tension
+    add_stereo(buf, 2040, warm_bell(587.33, 0.45, 0.22), gain_db=-7.5, pan=0.0)        # D5 Differs resolve
+
+    # B6 · Your AI & Dark Wipe (f2112..2520)
+    for fr, hz, pan in [
+        (2136, 440.00, -0.40),
+        (2142, 493.88, -0.20),
+        (2148, 587.33, 0.00),
+        (2154, 659.25, 0.20),
+        (2160, 739.99, 0.40),
     ]:
         add_stereo(buf, fr, warm_bell(hz, 0.34, 0.22), gain_db=-7.0, pan=pan)
-    add_stereo(buf, 2296, wooden_click(820.0, 150.0), gain_db=-10.0)
-    # Local model chooser steps (bf=36, 56, 76 -> global f2474, f2494, f2514)
-    for fr, hz in [(2474, 440.0), (2494, 493.88), (2514, 587.33)]:
+    add_stereo(buf, 2240, wooden_click(1600.0, 220.0, 0.065), gain_db=-2.0)            # Local click
+    for fr, hz in [(2292, 440.0), (2304, 493.88), (2316, 587.33), (2328, 659.25)]:
         add_stereo(buf, fr, warm_bell(hz, 0.18, 0.15), gain_db=-10.0)
-    # "0 bytes" calm deep resonant anchor (f2565)
-    add_stereo(buf, 2565, soft_thump(95.0, 46.0, 0.38), gain_db=-4.0)
-    add_stereo(buf, 2565, felt_piano(146.83, 1.4, 0.65), gain_db=-5.5)
-
-    # Act 7 (2670..3000): Two-AI subtle tension interval -> PRISMA & 5 ascending soft-tray ticks
-    add_stereo(buf, 2688, warm_bell(440.00, 0.40, 0.18), gain_db=-7.5, pan=0.15)
-    add_stereo(buf, 2710, warm_bell(466.16, 0.40, 0.18), gain_db=-7.5, pan=0.22)  # gentle semitone tension
-    add_stereo(buf, 2732, warm_bell(587.33, 0.45, 0.22), gain_db=-7.5, pan=0.18)  # resolves cleanly!
-    # 5 ascending ticks on PRISMA export bundle items (bf=20..44 -> global f2852..2876)
-    for i, hz in enumerate([440.00, 493.88, 587.33, 659.25, 739.99]):
-        add_stereo(buf, 2852 + i * 6, warm_bell(hz, 0.22, 0.18), gain_db=-9.5, pan=0.25)
-
-    # Act 8 (3000..3360): Panned Light->Dark airy swell + midpoint chime + icon snap + soft pill tap
-    swell_dur = 2.5
+    # "0 bytes" deep resonant anchor (f2412)
+    add_stereo(buf, 2412, soft_thump(95.0, 46.0, 0.38), gain_db=-4.0)
+    add_stereo(buf, 2412, felt_piano(146.83, 1.4, 0.65), gain_db=-5.5)
+    # Panned light->dark swell (f2448) + D4+A4+D5 chime (f2478)
+    swell_dur = 1.1
     swell_n = int(SR * swell_dur)
     u = (np.arange(swell_n) / SR) / swell_dur
     raw_swell = bandpass(rng.standard_normal(swell_n), 200.0, 1400.0) * (np.sin(math.pi * u) ** 1.35) * 0.22
     pan_sweep = -0.85 + 1.70 * u
     ang = (pan_sweep + 1.0) * math.pi / 4.0
-    add_stereo_pair(buf, 3030, np.column_stack([raw_swell * np.cos(ang), raw_swell * np.sin(ang)]), gain_db=-3.0)
-    add_stereo(buf, 3095, glass_chime([293.66, 440.00, 587.33], 1.8), gain_db=-4.5)
-    add_stereo(buf, 3216, wooden_click(960.0, 150.0, 0.14), gain_db=-5.0)
-    add_stereo(buf, 3246, warm_bell(880.00, 0.55, 0.20), gain_db=-9.0)
+    add_stereo_pair(buf, 2448, np.column_stack([raw_swell * np.cos(ang), raw_swell * np.sin(ang)]), gain_db=-3.5)
+    add_stereo(buf, 2478, glass_chime([293.66, 440.00, 587.33], 1.6), gain_db=-4.5)
+
+    # B7 · Export, Tuck & End (f2520..2880)
+    for i, hz in enumerate([440.00, 493.88, 587.33, 659.25, 739.99]):
+        add_stereo(buf, 2536 + i * 6, warm_bell(hz, 0.22, 0.18), gain_db=-9.0, pan=(i - 2) * 0.20)
+    for fr, hz in [(2676, 1650.0), (2684, 1850.0), (2692, 2050.0), (2700, 2250.0)]:
+        add_stereo(buf, fr, paper_brush(0.16, hz), gain_db=-8.5)
+    add_stereo(buf, 2720, wooden_click(1100.0, 165.0, 0.12), gain_db=-3.0)             # Page seats into L pocket
 
     buf = studio_reverb(buf, wet=0.16)
     return buf
 
 
-def normalize_and_write(path: str, stereo: np.ndarray, target_rms_db: float, ceiling_db: float = -1.5):
+def normalize_and_write(path: str, stereo: np.ndarray, target_rms_db: float, ceiling_db: float = -2.8):
     rms = float(np.sqrt(np.mean(stereo ** 2)) + 1e-12)
     target_rms = 10.0 ** (target_rms_db / 20.0)
     scaled = stereo * (target_rms / rms)

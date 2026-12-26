@@ -175,13 +175,152 @@ export function springAt(
   config: SpringPreset,
   { delay = 0, durationInFrames, restThreshold }: SpringTiming = {},
 ): number {
+  const effectiveRestThreshold =
+    restThreshold ?? (durationInFrames === undefined ? undefined : 0.0001);
   return spring({
     frame: frame - delay,
     fps,
     config,
     ...(durationInFrames === undefined ? {} : { durationInFrames }),
-    ...(restThreshold === undefined ? {} : { durationRestThreshold: restThreshold }),
+    ...(effectiveRestThreshold === undefined ? {} : { durationRestThreshold: effectiveRestThreshold }),
   });
+}
+
+// ---------------------------------------------------------------------------
+// v7 Zero-Hitch Continuous Motion Primitives
+// ---------------------------------------------------------------------------
+
+/** Zero velocity at both ends. */
+export const smoothstep = (u: number): number => u * u * (3 - 2 * u);
+
+/** Zero velocity and zero acceleration at both ends. */
+export const smootherstep = (u: number): number => u * u * u * (u * (6 * u - 15) + 10);
+
+/** Quick departure, long glide, and still lands with zero velocity and acceleration. */
+export const glide = (u: number): number => smootherstep(u ** 0.78);
+
+/** Clamped progress from frame `a` to frame `b`. The default for every one-shot move. */
+export function ramp(
+  frame: number,
+  a: number,
+  b: number,
+  ease: (u: number) => number = smootherstep,
+): number {
+  return ease(Math.min(1, Math.max(0, (frame - a) / (b - a))));
+}
+
+export type Key = readonly [frame: number, value: number];
+
+/**
+ * One value through many keyframes with continuous velocity (monotone cubic Hermite).
+ * It never overshoots, rests where a value repeats, and passes through every other key
+ * without stopping.
+ */
+export function track(frame: number, keys: readonly [Key, Key, ...Key[]]): number {
+  const n = keys.length;
+  const at = (i: number): Key => keys[Math.min(n - 1, Math.max(0, i))] ?? keys[0];
+  if (frame <= at(0)[0]) return at(0)[1];
+  if (frame >= at(n - 1)[0]) return at(n - 1)[1];
+
+  let i = 0;
+  while (frame >= at(i + 1)[0]) i += 1;
+
+  const width = (k: number) => at(k + 1)[0] - at(k)[0];
+  const slope = (k: number) => (at(k + 1)[1] - at(k)[1]) / width(k);
+  const tangent = (k: number): number => {
+    if (k <= 0 || k >= n - 1) return 0;
+    const before = slope(k - 1);
+    const after = slope(k);
+    if (before * after <= 0) return 0;
+    const w1 = 2 * width(k) + width(k - 1);
+    const w2 = width(k) + 2 * width(k - 1);
+    return (w1 + w2) / (w1 / before + w2 / after);
+  };
+
+  const h = width(i);
+  const u = (frame - at(i)[0]) / h;
+  const u2 = u * u;
+  const u3 = u2 * u;
+  return (
+    (2 * u3 - 3 * u2 + 1) * at(i)[1] +
+    (u3 - 2 * u2 + u) * h * tangent(i) +
+    (3 * u2 - 2 * u3) * at(i + 1)[1] +
+    (u3 - u2) * h * tangent(i + 1)
+  );
+}
+
+export interface View {
+  readonly x: number;
+  readonly y: number;
+  readonly zoom: number;
+}
+
+/**
+ * Pan and zoom along one optimal arc (van Wijk and Nuij, 2003): the camera eases back,
+ * crosses, and eases in as a single move. `u` is already eased progress.
+ */
+export function flyTo(from: View, to: View, u: number, rho = 1.1, viewWidth = 1920): View {
+  const w0 = viewWidth / from.zoom;
+  const w1 = viewWidth / to.zoom;
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const d = Math.hypot(dx, dy);
+  if (d < 1e-6) return { x: to.x, y: to.y, zoom: from.zoom * (to.zoom / from.zoom) ** u };
+
+  const r2 = rho * rho;
+  const b0 = (w1 * w1 - w0 * w0 + r2 * r2 * d * d) / (2 * w0 * r2 * d);
+  const b1 = (w1 * w1 - w0 * w0 - r2 * r2 * d * d) / (2 * w1 * r2 * d);
+  const r0 = Math.log(Math.sqrt(b0 * b0 + 1) - b0);
+  const r1 = Math.log(Math.sqrt(b1 * b1 + 1) - b1);
+  const s = (u * (r1 - r0)) / rho;
+  const along =
+    (w0 / (r2 * d)) * (Math.cosh(r0) * Math.tanh(rho * s + r0) - Math.sinh(r0));
+  const w = (w0 * Math.cosh(r0)) / Math.cosh(rho * s + r0);
+  return { x: from.x + dx * along, y: from.y + dy * along, zoom: viewWidth / w };
+}
+
+export interface Pose {
+  readonly x: number;
+  readonly y: number;
+  readonly z?: number;
+  readonly rx?: number;
+  readonly ry?: number;
+  readonly rz?: number;
+  readonly scale?: number;
+}
+
+const n4 = (v: number): string => String(Math.round(v * 10_000) / 10_000);
+
+/** Always the same six functions in the same order, so Chrome never changes pipeline. */
+export function poseTransform({ x, y, z = 0, rx = 0, ry = 0, rz = 0, scale = 1 }: Pose): string {
+  return (
+    `translate3d(${n4(x)}px, ${n4(y)}px, ${n4(z)}px) rotateX(${n4(rx)}deg) ` +
+    `rotateY(${n4(ry)}deg) rotateZ(${n4(rz)}deg) scale3d(${n4(scale)}, ${n4(scale)}, ${n4(scale)})`
+  );
+}
+
+export function lerpPose(a: Pose, b: Pose, u: number): Pose {
+  const mix = (p = 0, q = 0): number => p + (q - p) * u;
+  const s0 = a.scale ?? 1;
+  return {
+    x: mix(a.x, b.x),
+    y: mix(a.y, b.y),
+    z: mix(a.z, b.z),
+    rx: mix(a.rx, b.rx),
+    ry: mix(a.ry, b.ry),
+    rz: mix(a.rz, b.rz),
+    scale: s0 * ((b.scale ?? 1) / s0) ** u,
+  };
+}
+
+/** For the few springs that remain (keycaps, tiles). Never lands with a visible snap. */
+export function settle(
+  frame: number,
+  fps: number,
+  config: SpringPreset,
+  durationInFrames: number,
+): number {
+  return springAt(frame, fps, config, { durationInFrames, restThreshold: 0.0001 });
 }
 
 // ---------------------------------------------------------------------------

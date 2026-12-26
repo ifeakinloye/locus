@@ -8,8 +8,8 @@
 export type Appearance = "light" | "dark";
 
 export const COLORS = {
-  // Light canvas (Lattice warm alabaster)
-  paper: "#F5F3EE",
+  // Light canvas (warm alabaster)
+  paper: "#F3F1EA",
   paperEdge: "#EAE6DD",
   gallery: "#FDFCFA",
   white: "#FFFFFF",
