@@ -1,0 +1,27 @@
+# args: --demo --no-onboarding --theme light
+# size: 1440x900
+wait-for "Methods"
+right-click "Mendez et al., 2025"
+click "Reset screening"
+sleep 300
+click "Reset screening" 2
+sleep 300
+right-click "Lindholm et al., 2024"
+click "Reset screening"
+sleep 300
+click "Reset screening" 2
+hover 660 780
+sleep 500
+shot P02-lindholm-before-chat
+key cmd-2
+sleep 400
+shot P01-lindholm-before
+key j
+sleep 300
+shot P03-mendez-before
+key j
+sleep 300
+shot P04-bauer-before
+key j
+sleep 300
+shot P05-kowalski-before

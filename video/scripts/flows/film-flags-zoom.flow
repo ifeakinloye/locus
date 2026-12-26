@@ -1,0 +1,16 @@
+# args: --demo --no-onboarding --theme light
+# size: 1440x900
+wait-for "Methods"
+right-click "Lindholm et al., 2024"
+click "Reset screening"
+sleep 300
+click "Reset screening" 2
+key cmd-2
+key cmd-=
+key cmd-=
+key cmd-=
+key cmd-=
+expect "160%"
+hover 660 780
+sleep 400
+shot P06-flags

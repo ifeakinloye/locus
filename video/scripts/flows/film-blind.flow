@@ -1,0 +1,20 @@
+# args: --demo --no-onboarding --theme light --modal protocol
+# size: 1440x900
+wait-for "Hide AI until I decide"
+hover 660 880
+sleep 300
+shot P15a-toggle-off
+click "Hide AI until I decide" x=1005
+hover 660 880
+sleep 400
+shot P15b-toggle-on
+click "Done"
+key j
+hover 660 780
+sleep 400
+expect "AI evidence hidden until you record a decision"
+shot P16-blinded
+key u
+sleep 600
+expect "Suggestion"
+shot P17-revealed

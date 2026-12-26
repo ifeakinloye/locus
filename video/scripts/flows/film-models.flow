@@ -1,0 +1,12 @@
+# args: --demo --no-onboarding --theme light
+# size: 1440x900
+wait-for "Methods"
+key cmd-,
+sleep 300
+click "Providers"
+sleep 300
+shot P13a-providers
+click "Local"
+sleep 400
+expect "MedGemma 2 26B"
+shot P13-model-chooser

@@ -1,0 +1,10 @@
+# args: --demo --no-onboarding --theme light --modal share
+# size: 1440x900
+wait-for "Bundle"
+hover 700 880
+sleep 300
+shot P18b-bundle
+click "PRISMA"
+hover 700 880
+sleep 300
+shot P18-prisma

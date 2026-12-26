@@ -1,0 +1,14 @@
+# args: --demo --no-onboarding --theme light
+# size: 1440x900
+wait-for "Methods"
+hover 660 780
+sleep 300
+shot P08-lindholm-after
+click "p. 1" 1
+hover 660 780
+sleep 600
+shot P09-quote-p1
+click "p. 2" 1
+hover 660 780
+sleep 600
+shot P10-quote-p2

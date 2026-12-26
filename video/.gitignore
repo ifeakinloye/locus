@@ -1,0 +1,21 @@
+# Dependencies and Remotion caches
+node_modules/
+.remotion/
+.cache/
+
+# Webpack bundles and compiler output
+/build/
+/dist/
+*.tsbuildinfo
+
+# Scratch renders (final masters in out/ stay trackable)
+out/*.tmp.*
+out/tmp/
+
+# Extracted QA frames are throwaway; only the contact sheet is kept
+qa-frames/*
+!qa-frames/contact-sheet.png
+
+# Logs and OS files
+*.log
+.DS_Store

@@ -1,0 +1,13 @@
+# size: 1440x900
+wait-for "Connect an AI provider"
+key escape
+sleep 400
+click "Try tutorial project"
+wait-for "Projects & paper queue"
+click "Skip"
+sleep 400
+click "Mendez et al."
+hover 700 760
+wait-for "The AI models disagree"
+sleep 500
+shot P14-two-ai

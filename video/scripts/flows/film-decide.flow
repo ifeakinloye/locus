@@ -1,0 +1,12 @@
+# args: --demo --no-onboarding --theme light
+# size: 1440x900
+wait-for "Methods"
+hover 660 700
+key d
+sleep 500
+shot P11-island-open
+capture-click "Exclude E" C01-exclude 40
+sleep 600
+hover 660 700
+sleep 400
+shot P12-next-paper

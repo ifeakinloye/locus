@@ -1,0 +1,22 @@
+# args: --demo --no-onboarding --theme light
+# size: 1440x900
+wait-for "Methods"
+# Decide Lindholm via decision island (auto-selects Adolescent population) and Include the other 3
+key d
+sleep 250
+click "Exclude E"
+sleep 350
+key i
+sleep 300
+key i
+sleep 300
+key i
+sleep 400
+key cmd-shift-s
+sleep 300
+click "All exports"
+sleep 300
+click "PRISMA"
+hover 700 880
+sleep 300
+shot P18-prisma-clean

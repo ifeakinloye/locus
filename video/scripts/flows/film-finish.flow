@@ -1,0 +1,13 @@
+# args: --demo --no-onboarding
+# size: 1440x900
+wait-for "Methods"
+key cmd-,
+sleep 300
+click "Appearance"
+click "Grain" x=985
+sleep 200
+expect "50%"
+click "Done"
+hover 660 780
+sleep 500
+shot P19-workspace
