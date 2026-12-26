@@ -83,14 +83,14 @@ export const Act4VerifiedQuotes: FC = () => {
               transformOrigin: "center 40%",
             }}
           >
-            {/* Masked strictly inside pure #FFFFFF paper (x=712..2110, y=112..650) ending cleanly below "or greater." */}
+            {/* Masked strictly inside pure #FFFFFF paper (x=712..2110, y=156..620) — zero damaged top line */}
             <div
               style={{
                 position: "absolute",
                 left: plateOffsetX + 712 * scale,
-                top: 102,
+                top: 142,
                 width: (2110 - 712) * scale,
-                height: 468,
+                height: 428,
                 overflow: "hidden",
               }}
             >
@@ -98,7 +98,7 @@ export const Act4VerifiedQuotes: FC = () => {
                 style={{
                   position: "absolute",
                   left: -712 * scale,
-                  top: -112 * scale,
+                  top: -156 * scale,
                   width: LAYOUT.plateWidth * scale,
                   height: LAYOUT.plateHeight * scale,
                 }}

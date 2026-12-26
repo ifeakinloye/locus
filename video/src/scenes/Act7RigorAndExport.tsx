@@ -70,17 +70,15 @@ export const Act7RigorAndExport: FC = () => {
             opacity: clamp(partAIn * 1.4, 0, 1) * (1 - partAOut),
           }}
         >
-          {/* Left clean editorial statement */}
+          {/* Centered full-stage headline (replaces banned left-text / right-viewport layout) */}
           <div
             style={{
               position: "absolute",
-              left: 144,
-              top: 540,
-              width: 680,
-              transform: "translateY(-52%)",
+              left: 0,
+              right: 0,
+              top: 96,
               display: "flex",
-              flexDirection: "column",
-              gap: 22,
+              justifyContent: "center",
             }}
           >
             <WordReveal
@@ -88,48 +86,24 @@ export const Act7RigorAndExport: FC = () => {
               age={f}
               fps={fps}
               staggerFrames={3}
+              justify="center"
               color={COLORS.ink}
               fontFamily={FONTS.display}
-              fontSize={76}
-              lineHeight={86}
+              fontSize={68}
+              lineHeight={78}
               fontWeight={600}
               letterSpacing="-0.04em"
             />
-            <div
-              style={{
-                fontFamily: FONTS.ui,
-                fontSize: 30,
-                lineHeight: "42px",
-                fontWeight: 500,
-                color: COLORS.inkSoft,
-                opacity: clamp(springAt(f - 22, fps, SPRING_EDITORIAL), 0, 1),
-              }}
-            >
-              Compare verdicts side by side, or hide AI until you record your own decision.
-            </div>
-            <div
-              style={{
-                marginTop: 8,
-                fontFamily: FONTS.ui,
-                fontSize: 24,
-                lineHeight: "32px",
-                fontWeight: 500,
-                color: COLORS.inkFaint,
-                opacity: clamp(springAt(f - 36, fps, SPRING_EDITORIAL), 0, 1),
-              }}
-            >
-              AI comparison assists a single reviewer — never a second human screener.
-            </div>
           </div>
 
-          {/* Right: Exact unclipped Right Screening Panel (`x=2138..2880` — ZERO `[↑]` sliver!) */}
+          {/* Centered: Exact unclipped Right Screening Panel (`x=2138..2880` — ZERO `[↑]` sliver!) */}
           <div
             style={{
               position: "absolute",
-              left: 936,
-              top: 156,
+              left: 550,
+              top: 230,
               width: 820,
-              height: 768,
+              height: 620,
               borderRadius: 22,
               overflow: "hidden",
               background: APP_THEME.light.tray,
@@ -248,6 +222,25 @@ export const Act7RigorAndExport: FC = () => {
                 </div>
               ) : null}
             </div>
+          </div>
+
+          {/* Centered supporting line below the panel */}
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: 890,
+              textAlign: "center",
+              fontFamily: FONTS.ui,
+              fontSize: 30,
+              lineHeight: "40px",
+              fontWeight: 500,
+              color: COLORS.inkSoft,
+              opacity: clamp(springAt(f - 22, fps, SPRING_EDITORIAL), 0, 1),
+            }}
+          >
+            Or hide AI until you decide.
           </div>
         </AbsoluteFill>
       ) : null}

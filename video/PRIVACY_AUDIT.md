@@ -18,7 +18,7 @@ Every real macOS application capture was executed inside an isolated temporary s
 Verified across all 3,360 rendered frames, the 32-frame QA contact sheet (`video/qa-frames/contact-sheet.png`), and all source files in `video/src/` and `video/scripts/`:
 
 - **Zero** real or private user papers.
-- **Zero** SickKids folders, study titles, patient/clinical data, or institutional file paths.
+- **Zero** private institutional folders, study titles, patient/clinical data, or institutional file paths.
 - **Zero** personal emails, usernames, local `/Users/...` paths, API keys, or OAuth tokens.
 - **Zero** live personal usage quotas or signed-in provider account identifiers.
 

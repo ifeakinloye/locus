@@ -1,8 +1,8 @@
 # Locus launch film: storyboard
 
-> **Production v5 Addendum (Shipped Master — `locus-launch-1080p60.mp4` & `locus-launch-x.mp4`)**
+> **Production v6 Addendum (Wave 2 Sign-Off Master — `locus-launch-1080p60.mp4` & `locus-launch-x.mp4`)**
 >
-> Through 5 iterative visual & audio QA cycles (informed by direct creative review and `$good-ui` compliance), the shipped film evolved from the initial 50s 20-shot left-rail draft below into a cleaner, calmer, **56.0s (3360 frames @ 60fps, 1920×1080) full-stage 8-act film**:
+> Through 6 iterative visual & audio QA cycles (including Wave 2 independent Claude Opus 5.6 Creative Director sign-off and `$good-ui` compliance), the shipped film evolved from the initial 50s 20-shot left-rail draft below into a cleaner, calmer, **56.0s (3360 frames @ 60fps, 1920×1080) full-stage 8-act film**:
 > - **Typography:** 100% geometric sans + mono (`Geist` + `Inter` + `Geist Mono`) — all serif fonts removed.
 > - **Stage & Pacing:** Full-stage compositions with persistent warm alabaster backdrop (`#F3F1EA`) across Acts 1–7, zero static left-rail template, zero zero-padded counters or progress dashes, 12–26f overlapping act transitions (zero black flashes, zero empty-canvas dips), unhurried 1.2–2.2s breathing holds, and a single poised cursor click in Act 3 (`p. 1` → Act 4 verified PDF quote).
 > - **8-Act Timeline (3360 frames):**

@@ -62,7 +62,7 @@ export const Act3AscendingVerdicts: FC = () => {
   const cursor = interpolateCursor(f, fps, {
     start: { x: 1520, y: 690 },
     actions: [
-      { kind: "move", startFrame: 368, durationInFrames: 54, to: { x: p1ScreenX, y: p1ScreenY }, arc: -0.1 },
+      { kind: "move", startFrame: 368, durationInFrames: 54, to: { x: p1ScreenX + 16, y: p1ScreenY + 10 }, arc: -0.1 },
       { kind: "click", frame: 446 },
     ],
   });

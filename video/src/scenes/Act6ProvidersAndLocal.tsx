@@ -88,11 +88,11 @@ export const Act6ProvidersAndLocal: FC = () => {
   const modelIdx = bf < 34 ? 0 : bf < 66 ? 1 : bf < 98 ? 2 : 3;
   const selectorY = 602 + modelIdx * 72;
 
-  // Clean architectural crop of the inner "Choose a model" white card inside P13:
-  // x=996..2266 (width 1270px), y=456..956 (height 500px) -> rendered huge at 1380x543!
+  // Clean architectural crop strictly inside the inner "Choose a model" white card in P13:
+  // x=1023..2249 (width 1226px), y=463..963 (height 500px) -> rendered huge at 1380x563!
   const cardW = 1380;
-  const cardScale = cardW / 1270;
-  const cardH = Math.round(500 * cardScale); // 543px
+  const cardScale = cardW / 1226;
+  const cardH = Math.round(500 * cardScale);
 
   // ---- Part C: Pure Full-Stage "0 bytes" Proof (332..432) ----
   const cf = Math.max(0, f - 332); // 0..100
@@ -241,7 +241,7 @@ export const Act6ProvidersAndLocal: FC = () => {
                 position: "absolute",
                 left: 0,
                 top: 0,
-                width: 1270,
+                width: 1226,
                 height: 500,
                 transform: `scale(${cardScale.toFixed(5)})`,
                 transformOrigin: "0 0",
@@ -251,8 +251,8 @@ export const Act6ProvidersAndLocal: FC = () => {
                 src={staticFile("plates/P13-model-chooser.png")}
                 style={{
                   position: "absolute",
-                  left: -996,
-                  top: -456,
+                  left: -1023,
+                  top: -463,
                   width: LAYOUT.plateWidth,
                   height: LAYOUT.plateHeight,
                   maxWidth: "none",
@@ -262,31 +262,15 @@ export const Act6ProvidersAndLocal: FC = () => {
               <div
                 style={{
                   position: "absolute",
-                  left: 1030 - 996,
-                  top: selectorY - 456,
-                  width: 1192,
+                  left: 1030 - 1023,
+                  top: selectorY - 463,
+                  width: 1212,
                   height: 64,
                   borderRadius: 12,
                   background: "rgba(10, 10, 11, 0.055)",
                 }}
               />
             </div>
-          </div>
-
-          <div
-            style={{
-              position: "absolute",
-              left: 0,
-              right: 0,
-              bottom: 130,
-              textAlign: "center",
-              fontFamily: FONTS.ui,
-              fontSize: 30,
-              fontWeight: 500,
-              color: COLORS.inkSoft,
-            }}
-          >
-            Pinned SHA-256 verified weights via built-in llama-server.
           </div>
         </AbsoluteFill>
       ) : null}
@@ -309,7 +293,7 @@ export const Act6ProvidersAndLocal: FC = () => {
               fontSize: 276,
               lineHeight: "268px",
               fontWeight: 700,
-              letterSpacing: "-0.055em",
+              letterSpacing: "-0.02em",
               color: COLORS.ink,
             }}
           >

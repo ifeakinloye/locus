@@ -59,7 +59,7 @@ export const Act8DarkWipeAndOutro: FC = () => {
   // ---- Snappy 0.75s Collapse Directly Into Icon (f195..240) ----
   const cf = Math.max(0, f - 195); // 0..45
   const collapseP = springAt(cf, fps, SPRING_COLLAPSE, { durationInFrames: 36 });
-  const collapseOpacity = clamp(1 - tween(cf, [20, 38], [0, 1]), 0, 1);
+  const collapseOpacity = clamp(1 - tween(cf, [8, 20], [0, 1]), 0, 1);
 
   // ---- Iconic Still End Card (f216..360, completely settled & rock-still f275..360!) ----
   const iconP = springAt(f - 216, fps, SPRING_BADGE);

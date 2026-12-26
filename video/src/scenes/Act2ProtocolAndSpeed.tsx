@@ -48,7 +48,7 @@ const PAPER_CARDS = [
   {
     plate: "plates/P04-bauer-before.png",
     label: "Bauer et al., 2023",
-    journal: "Rural Telehealth Review",
+    journal: "Trials",
     x: 1570,
     y: 594,
     angle: 7.5,

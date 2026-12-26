@@ -58,7 +58,7 @@ export const Act5HumanDecision: FC = () => {
 
   // Inset crop inside the real pill (872..1791 x 1674..1768 = 919x94) inside spotless pure-white pill container
   const barW = 1240;
-  const barH = 136;
+  const barH = 120;
   const scale = (barW - 12) / 919;
 
   return (
@@ -129,7 +129,7 @@ export const Act5HumanDecision: FC = () => {
             style={{
               position: "absolute",
               left: 960 - barW / 2,
-              top: 486,
+              top: 494,
               width: barW,
               height: barH,
               borderRadius: barH / 2,
@@ -157,7 +157,7 @@ export const Act5HumanDecision: FC = () => {
                 style={{
                   position: "absolute",
                   left: -872 * scale,
-                  top: -1673 * scale,
+                  top: -1672 * scale,
                   width: LAYOUT.plateWidth * scale,
                   height: LAYOUT.plateHeight * scale,
                   maxWidth: "none",
@@ -170,11 +170,11 @@ export const Act5HumanDecision: FC = () => {
               <div
                 style={{
                   position: "absolute",
-                  right: 21,
-                  top: 22,
-                  width: 212,
-                  height: 92,
-                  borderRadius: 46,
+                  left: 1014,
+                  top: 15,
+                  width: 216,
+                  height: 91,
+                  borderRadius: 32,
                   background: "rgba(207, 58, 58, 0.20)",
                   transform: `scale(${(1 - pressDepth * 0.05).toFixed(4)})`,
                   boxShadow: "inset 0 0 0 2px rgba(207, 58, 58, 0.55)",

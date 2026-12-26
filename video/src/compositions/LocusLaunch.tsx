@@ -14,7 +14,7 @@ import { Act7RigorAndExport } from "../scenes/Act7RigorAndExport";
 import { Act8DarkWipeAndOutro } from "../scenes/Act8DarkWipeAndOutro";
 
 /**
- * Locus Product Launch Film (v5) — 56.0s (3360 frames @ 60fps, 1920x1080).
+ * Locus Product Launch Film (v6 · Wave 2 Sign-Off) — 56.0s (3360 frames @ 60fps, 1920x1080).
  *
  * Persistent warm alabaster `<CanvasBackdrop>` sits cleanly behind Acts 1–7 so there are
  * ZERO black flashes and ZERO dead empty-canvas dips; adjacent sequences overlap smoothly
