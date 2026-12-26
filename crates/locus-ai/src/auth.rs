@@ -1783,7 +1783,9 @@ exit 1"#,
         };
         assert_eq!(
             msg,
-            "Couldn't save your login to macOS Keychain. Unlock your login keychain and try again."
+            format!(
+                "Couldn't save your login to {SECRET_STORE_NAME}. Unlock your login keychain and try again."
+            )
         );
         assert!(!msg.contains("http://") && !msg.contains("https://"));
         assert!(!msg.contains(&bin.display().to_string()));
@@ -1802,7 +1804,9 @@ exit 1"#,
         let raw_claude = "Couldn't log in: Couldn't save your login. If your Mac's keychain is locked, unlock it and log again. Opening browser to sign in... If the browser didn't open, visit: https://claude.ai/oauth/authorize?code=true&client_id=123 Paste code here if prompted >";
         assert_eq!(
             summarize_login_error(ProviderKind::Claude, raw_claude),
-            "Couldn't save your login to macOS Keychain. Unlock your login keychain and try again."
+            format!(
+                "Couldn't save your login to {SECRET_STORE_NAME}. Unlock your login keychain and try again."
+            )
         );
 
         // Codex OAuth URL with `offline_access` must not falsely report a network error.
