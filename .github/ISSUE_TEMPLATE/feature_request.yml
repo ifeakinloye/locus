@@ -1,0 +1,57 @@
+name: Feature request
+description: Suggest a capability or improvement for Locus.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please do not include unpublished manuscripts, patient data, `locus.db` files, or API keys in feature requests.
+  - type: dropdown
+    id: os_arch
+    attributes:
+      label: OS and architecture
+      options:
+        - macOS Apple Silicon
+        - Windows x86_64
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: locus_version
+    attributes:
+      label: Locus version
+      placeholder: "e.g., 1.0.0 (optional)"
+  - type: dropdown
+    id: provider
+    attributes:
+      label: AI provider used
+      options:
+        - Not applicable
+        - None / Offline tutorial
+        - Built-in local model (llama-server)
+        - Ollama / LM Studio / local loopback
+        - OpenRouter
+        - Direct API key
+        - Claude Code CLI
+        - Codex CLI
+        - Antigravity CLI
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or research workflow need
+      description: What screening or review workflow gap does this address?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior or interface you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Optional. Any workarounds or other tools you tried.

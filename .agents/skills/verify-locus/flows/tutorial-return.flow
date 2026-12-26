@@ -1,0 +1,15 @@
+# Leaving the tutorial by creating a new project automatically deletes the tutorial project and notifies.
+# size: 1280x820
+wait-for "Welcome to Locus"
+click "Skip"
+click "Try tutorial project"
+wait-for "Projects & paper queue" 6
+sleep 600
+key cmd-n
+expect "Project name"
+type "Real review"
+key enter
+wait-for "Real review" 6
+wait-for "Removed tutorial project" 6
+expect-not "Projects & paper queue"
+shot 01-tutorial-auto-removed

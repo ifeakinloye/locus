@@ -1,0 +1,52 @@
+# Two screeners: lens row, swipe, one shared chat.
+# size: 1280x820
+wait-for "Welcome to Locus"
+click "Skip"
+click "Try tutorial project"
+wait-for "Projects & paper queue" 6
+click "Skip"
+click "Mendez et al."
+wait-for "The screeners disagree"
+shot 01-both-chat
+scroll 1090 200 -40 0
+sleep 500
+expect "The screeners disagree"
+scroll 1090 200 -200 0
+wait-for "Suggestion"
+expect-not "The screeners disagree"
+expect-not "Reports ages 14 to 17 separately"
+shot 02-screener1-chat
+click "Ask about this paper"
+type "What ages were enrolled?"
+key enter
+wait-for "past the limit of 17"
+scroll 1090 200 -200 0
+wait-for "Reports ages 14 to 17 separately"
+shot 03-screener2-chat
+click "Ask about this paper"
+type "What ages were enrolled?"
+key enter
+wait-for "are a separate group"
+expect "past the limit of 17"
+shot 04-one-thread-two-names
+scroll 1090 300 0 -120
+sleep 500
+expect-not "The screeners disagree"
+key cmd-2
+sleep 500
+shot 05-screener2-criteria
+click 938 61
+wait-for "Decision"
+shot 06-both-criteria
+key cmd-3
+sleep 500
+expect "Highlights on PDF"
+expect-not "Screener 1"
+shot 07-flags-no-row
+key cmd-1
+resize 960 640
+sleep 500
+shot 08-both-300
+resize 1440 900
+sleep 500
+shot 09-both-1440

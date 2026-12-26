@@ -1,0 +1,82 @@
+{
+  "fill" : {
+    "linear-gradient" : [
+      "srgb:0.12549,0.14902,0.20000,1.00000",
+      "srgb:0.05490,0.07059,0.10196,1.00000"
+    ],
+    "orientation" : {
+      "start" : {
+        "x" : 0.0,
+        "y" : 0.0
+      },
+      "stop" : {
+        "x" : 1.0,
+        "y" : 1.0
+      }
+    }
+  },
+  "fill-specializations" : [
+    {
+      "appearance" : "dark",
+      "value" : {
+        "linear-gradient" : [
+          "srgb:0.08627,0.10588,0.14510,1.00000",
+          "srgb:0.03529,0.04706,0.07059,1.00000"
+        ],
+        "orientation" : {
+          "start" : {
+            "x" : 0.0,
+            "y" : 0.0
+          },
+          "stop" : {
+            "x" : 1.0,
+            "y" : 1.0
+          }
+        }
+      }
+    }
+  ],
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "glass" : true,
+          "image-name" : "doc-card.svg",
+          "name" : "doc-card"
+        }
+      ],
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.55
+      },
+      "specular" : true,
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.35
+      }
+    },
+    {
+      "layers" : [
+        {
+          "glass" : true,
+          "image-name" : "l-bracket.svg",
+          "name" : "l-bracket"
+        }
+      ],
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.5
+      },
+      "specular" : true,
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.35
+      }
+    }
+  ],
+  "supported-platforms" : {
+    "squares" : [
+      "macOS"
+    ]
+  }
+}

@@ -1,0 +1,9 @@
+# Second half of the restart proof. Needs the sandbox that `settings` left behind.
+# size: 1440x900
+wait-for "Locus suggests"
+expect-not "Welcome to Locus"
+shot 01-reopened
+key cmd-,
+click "Appearance"
+expect "Glass translucency"
+shot 02-appearance-reopened

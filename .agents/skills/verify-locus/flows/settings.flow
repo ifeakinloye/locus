@@ -1,0 +1,31 @@
+# Every Settings page, then theme, grain and Liquid Glass changed by clicking.
+# Run `settings settings-persisted --sandbox NAME` to also prove they survive a restart.
+# size: 1440x900
+wait-for "Welcome to Locus"
+click "Skip"
+click "Try tutorial project"
+wait-for "Locus suggests"
+wait-for "Abstract"             # the PDF has been drawn
+key cmd-,
+expect "Show tooltips"
+shot 01-general
+click "Appearance"
+expect "Surface color"
+shot 02-appearance-light
+click "Dark"
+shot 03-appearance-dark
+click "Grain" x=985            # middle of the slider on the Grain row
+expect "50%"
+shot 04-appearance-grain
+click "Liquid Glass background" x=1097   # the switch on that row
+expect "Glass translucency"
+shot 05-appearance-glass
+click "Providers"
+expect "Accounts"
+shot 06-providers
+click "Hotkeys"
+expect "Next paper"
+shot 07-hotkeys
+click "Done"                   # Escape is covered by settings-escape.flow
+expect-not "Search settings"
+shot 08-workspace-dark-glass

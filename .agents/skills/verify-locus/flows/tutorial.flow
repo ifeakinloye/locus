@@ -1,0 +1,31 @@
+# 30-second spatial tutorial tour + centered-to-left project pill hover check.
+# size: 1280x820
+wait-for "Welcome to Locus"
+click "Skip"
+click "Try tutorial project"
+wait-for "Projects & paper queue" 6
+sleep 700
+shot 01-tour-projects
+hover "Tutorial"
+sleep 400
+shot 02-pill-hovered
+click "Next"
+wait-for "AI evidence, criteria & flags" 6
+sleep 700
+shot 03-tour-evidence
+click 1163 84
+wait-for "Locus suggests" 6
+sleep 700
+shot 04-tour-decide
+key e
+wait-for "You're ready to screen" 6
+sleep 700
+shot 05-tour-done
+click "Compare two screeners"
+wait-for "Compare the two screeners" 6
+sleep 700
+shot 06-compare
+scroll 1090 200 -200 0
+wait-for "Suggestion" 6
+expect-not "Compare the two screeners"
+shot 07-compare-swiped

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <path id="l-shape" d="M 300 268 H 364 Q 396 268 396 300 V 604 Q 396 628 420 628 H 724 Q 756 628 756 660 V 724 Q 756 756 724 756 H 316 Q 268 756 268 708 V 300 Q 268 268 300 268 Z"/>
+    <clipPath id="l-clip">
+      <use href="#l-shape"/>
+    </clipPath>
+    <linearGradient id="l-fill" x1="268" y1="268" x2="720" y2="756" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.98"/>
+      <stop offset="52%" stop-color="#EEF2F7" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#CBD5E1" stop-opacity="0.86"/>
+    </linearGradient>
+    <linearGradient id="l-rim" x1="268" y1="268" x2="756" y2="756" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95"/>
+      <stop offset="42%" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0.16"/>
+    </linearGradient>
+  </defs>
+  <use href="#l-shape" fill="url(#l-fill)"/>
+  <g clip-path="url(#l-clip)">
+    <use href="#l-shape" fill="none" stroke="url(#l-rim)" stroke-width="8"/>
+  </g>
+</svg>

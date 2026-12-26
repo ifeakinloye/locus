@@ -1,0 +1,516 @@
+# Build, verify, sign, notarize, and draft GitHub Releases for Locus.
+#
+# Supported v1.0.0 targets:
+#   - macOS Apple Silicon (arm64, macOS 14.0+) — DMG + ZIP (auto-updater self_replace)
+#   - Windows x86_64 — portable ZIP (open_release)
+#
+# Required repository secrets for signed and notarized tag releases:
+#   APPLE_DEVELOPER_ID_CERT_P12_BASE64  Base64-encoded "Developer ID Application" .p12 certificate
+#   APPLE_DEVELOPER_ID_CERT_PASSWORD     Password protecting the .p12 certificate
+#   APPLE_DEVELOPER_ID_IDENTITY          Signing identity, e.g. "Developer ID Application: Name (TEAMID)"
+#   APPLE_ID                             Apple ID email used with notarytool
+#   APPLE_TEAM_ID                        10-character Apple Developer Team ID
+#   APPLE_NOTARY_PASSWORD                App-specific password for notarytool
+#
+# workflow_dispatch dry-runs (empty tag) without these secrets produce ad-hoc unsigned macOS artifacts.
+# Tag pushes and workflow_dispatch runs with a tag require all six secrets and always create a Draft release for manual review.
+
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.0). Leave empty for a dry-run build without creating a draft release.'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  BUNDLE_ID: io.github.ifeakinloye.locus
+
+jobs:
+  preflight:
+    name: Preflight checks
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Verify version matches Cargo.toml
+        id: version
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          CARGO_VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
+
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            TAG="$REF_NAME"
+          else
+            TAG="$INPUT_TAG"
+          fi
+
+          if [[ -n "$TAG" ]]; then
+            if [[ "$TAG" != v* ]]; then
+              echo "::error::Tag '$TAG' must start with 'v' (expected v${CARGO_VERSION})."
+              exit 1
+            fi
+            TAG_VERSION="${TAG#v}"
+            if [[ "$TAG_VERSION" != "$CARGO_VERSION" ]]; then
+              echo "::error::Tag version '${TAG_VERSION}' does not match Cargo.toml workspace version '${CARGO_VERSION}'."
+              exit 1
+            fi
+          fi
+
+          {
+            echo "version=${CARGO_VERSION}"
+            echo "tag=${TAG}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Verified workspace version ${CARGO_VERSION} (tag: '${TAG:-<dry-run>}')."
+
+  build-macos:
+    name: Build macOS (arm64)
+    runs-on: macos-26
+    environment: release
+    needs: preflight
+    steps:
+      - name: Assert signing and notarization secrets are configured for tag release
+        if: needs.preflight.outputs.tag != ''
+        env:
+          APPLE_DEVELOPER_ID_CERT_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_CERT_P12_BASE64 }}
+          APPLE_DEVELOPER_ID_CERT_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERT_PASSWORD }}
+          APPLE_DEVELOPER_ID_IDENTITY: ${{ secrets.APPLE_DEVELOPER_ID_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_NOTARY_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          MISSING=()
+          for name in \
+            APPLE_DEVELOPER_ID_CERT_P12_BASE64 \
+            APPLE_DEVELOPER_ID_CERT_PASSWORD \
+            APPLE_DEVELOPER_ID_IDENTITY \
+            APPLE_ID \
+            APPLE_TEAM_ID \
+            APPLE_NOTARY_PASSWORD; do
+            if [[ -z "${!name:-}" ]]; then
+              MISSING+=("$name")
+            fi
+          done
+          if (( ${#MISSING[@]} > 0 )); then
+            echo "::error::Missing required Apple signing/notarization secrets for tag release: ${MISSING[*]}"
+            exit 1
+          fi
+          echo "All required Apple signing and notarization secrets are configured."
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: Install build dependencies
+        run: |
+          if ! command -v rsvg-convert >/dev/null 2>&1; then
+            brew install librsvg
+          fi
+          if ! command -v cmake >/dev/null 2>&1; then
+            brew install cmake
+          fi
+
+      - name: Run workspace tests
+        run: cargo test --locked --workspace
+
+      - name: Import Developer ID certificate and configure notarytool
+        id: signing
+        env:
+          TAG: ${{ needs.preflight.outputs.tag }}
+          CERT_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_CERT_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERT_PASSWORD }}
+          IDENTITY: ${{ secrets.APPLE_DEVELOPER_ID_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_NOTARY_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          MISSING_SIGNING=()
+          if [[ -z "$CERT_P12_BASE64" ]]; then MISSING_SIGNING+=(APPLE_DEVELOPER_ID_CERT_P12_BASE64); fi
+          if [[ -z "$CERT_PASSWORD" ]]; then MISSING_SIGNING+=(APPLE_DEVELOPER_ID_CERT_PASSWORD); fi
+          if [[ -z "$IDENTITY" ]]; then MISSING_SIGNING+=(APPLE_DEVELOPER_ID_IDENTITY); fi
+
+          MISSING_NOTARY=()
+          if [[ -z "$APPLE_ID" ]]; then MISSING_NOTARY+=(APPLE_ID); fi
+          if [[ -z "$APPLE_TEAM_ID" ]]; then MISSING_NOTARY+=(APPLE_TEAM_ID); fi
+          if [[ -z "$APPLE_NOTARY_PASSWORD" ]]; then MISSING_NOTARY+=(APPLE_NOTARY_PASSWORD); fi
+
+          if [[ -n "$TAG" ]]; then
+            if (( ${#MISSING_SIGNING[@]} > 0 || ${#MISSING_NOTARY[@]} > 0 )); then
+              echo "::error::Missing required secrets for tag release: ${MISSING_SIGNING[*]} ${MISSING_NOTARY[*]}"
+              exit 1
+            fi
+          elif (( ${#MISSING_SIGNING[@]} > 0 )); then
+            echo "::warning::Signing secrets missing (${MISSING_SIGNING[*]}); building an ad-hoc unsigned bundle."
+            echo "developer_id=" >> "$GITHUB_OUTPUT"
+            echo "notary_profile=" >> "$GITHUB_OUTPUT"
+            echo "team_id=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ -n "$APPLE_TEAM_ID" ]]; then
+            if [[ ! "$APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]]; then
+              echo "::error::APPLE_TEAM_ID must be a 10-character uppercase alphanumeric Apple Developer Team ID."
+              exit 1
+            fi
+            EXPECTED_TEAM_ID="$(python3 -c 'import re, pathlib; m = re.search(r"const EXPECTED_TEAM_ID: &str = \"([A-Z0-9]{10})\";", pathlib.Path("crates/locus-app/src/updater.rs").read_text(encoding="utf-8")); assert m, "EXPECTED_TEAM_ID not found in crates/locus-app/src/updater.rs"; print(m.group(1))')"
+            if [[ "$APPLE_TEAM_ID" != "$EXPECTED_TEAM_ID" ]]; then
+              echo "::error::APPLE_TEAM_ID does not match EXPECTED_TEAM_ID (${EXPECTED_TEAM_ID}) in crates/locus-app/src/updater.rs."
+              exit 1
+            fi
+            echo "Verified APPLE_TEAM_ID matches updater.rs EXPECTED_TEAM_ID."
+            echo "team_id=${APPLE_TEAM_ID}" >> "$GITHUB_OUTPUT"
+          else
+            echo "team_id=" >> "$GITHUB_OUTPUT"
+          fi
+
+          KEYCHAIN_PATH="$RUNNER_TEMP/locus-release.keychain-db"
+          CERT_PATH="$RUNNER_TEMP/locus-developer-id.p12"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::${KEYCHAIN_PASSWORD}"
+
+          {
+            echo "LOCUS_KEYCHAIN_PATH=${KEYCHAIN_PATH}"
+            echo "LOCUS_CERT_PATH=${CERT_PATH}"
+          } >> "$GITHUB_ENV"
+
+          printf '%s' "$CERT_P12_BASE64" | base64 --decode > "$CERT_PATH"
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+
+          EXISTING_KEYCHAINS=()
+          while IFS= read -r line; do
+            trimmed="${line#"${line%%[![:space:]]*}"}"
+            trimmed="${trimmed%\"}"
+            trimmed="${trimmed#\"}"
+            if [[ -n "$trimmed" ]]; then EXISTING_KEYCHAINS+=("$trimmed"); fi
+          done < <(security list-keychains -d user)
+          PREV_DEFAULT_KEYCHAIN="$(security default-keychain -d user | tr -d ' "')"
+          echo "LOCUS_PREV_DEFAULT_KEYCHAIN=${PREV_DEFAULT_KEYCHAIN}" >> "$GITHUB_ENV"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" "${EXISTING_KEYCHAINS[@]}"
+          security default-keychain -d user -s "$KEYCHAIN_PATH"
+
+          security import "$CERT_PATH" -P "$CERT_PASSWORD" -T /usr/bin/codesign -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          # Restrict key access to codesign/apple tools without a GUI prompt.
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+
+          echo "developer_id=${IDENTITY}" >> "$GITHUB_OUTPUT"
+
+          if (( ${#MISSING_NOTARY[@]} == 0 )); then
+            PROFILE="locus-notary"
+            xcrun notarytool store-credentials "$PROFILE" \
+              --apple-id "$APPLE_ID" \
+              --team-id "$APPLE_TEAM_ID" \
+              --password "$APPLE_NOTARY_PASSWORD" \
+              --keychain "$KEYCHAIN_PATH"
+            echo "notary_profile=${PROFILE}" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Notarization secrets incomplete (${MISSING_NOTARY[*]}); workflow_dispatch artifacts will be signed but not notarized."
+            echo "notary_profile=" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Do NOT cache build/llama in release builds: scripts/package-dmg.sh builds
+      # llama-server fresh from the pinned, SHA-256-verified source tarball.
+      - name: Package DMG, ZIP, and SHA-256 checksums
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+          BUILD_NUMBER: ${{ github.run_number }}
+          TARGET_ARCH: arm64
+          BUNDLE_ID: ${{ env.BUNDLE_ID }}
+          DEVELOPER_ID: ${{ steps.signing.outputs.developer_id }}
+          NOTARY_PROFILE: ${{ steps.signing.outputs.notary_profile }}
+          NOTARY_KEYCHAIN: ${{ env.LOCUS_KEYCHAIN_PATH }}
+          LOCUS_APPLE_TEAM_ID: ${{ steps.signing.outputs.team_id }}
+        run: scripts/package-dmg.sh
+
+      - name: Clean up temporary keychain
+        if: always()
+        run: |
+          if [[ -n "${LOCUS_PREV_DEFAULT_KEYCHAIN:-}" ]]; then
+            security default-keychain -d user -s "$LOCUS_PREV_DEFAULT_KEYCHAIN" || true
+          fi
+          if [[ -n "${LOCUS_KEYCHAIN_PATH:-}" ]]; then
+            security delete-keychain "$LOCUS_KEYCHAIN_PATH" || true
+          fi
+          if [[ -n "${LOCUS_CERT_PATH:-}" ]]; then
+            rm -f "$LOCUS_CERT_PATH"
+          fi
+
+      - name: Upload macOS release artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: locus-macos-arm64
+          if-no-files-found: error
+          path: |
+            build/Locus-${{ needs.preflight.outputs.version }}-macOS-arm64.dmg
+            build/Locus-${{ needs.preflight.outputs.version }}-macOS-arm64.dmg.sha256
+            build/Locus-${{ needs.preflight.outputs.version }}-macOS-arm64.zip
+            build/Locus-${{ needs.preflight.outputs.version }}-macOS-arm64.zip.sha256
+
+  smoke-macos:
+    name: Smoke check macOS (macos-15)
+    runs-on: macos-15
+    needs: [preflight, build-macos]
+    steps:
+      - name: Download macOS release artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: locus-macos-arm64
+          path: dist
+
+      - name: Verify checksums, signature, Gatekeeper, deployment target, and OCR helper
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+          TAG: ${{ needs.preflight.outputs.tag }}
+        run: |
+          set -euo pipefail
+          ZIP="dist/Locus-${VERSION}-macOS-arm64.zip"
+          DMG="dist/Locus-${VERSION}-macOS-arm64.dmg"
+
+          (cd dist && shasum -a 256 -c "$(basename "$ZIP").sha256")
+          (cd dist && shasum -a 256 -c "$(basename "$DMG").sha256")
+
+          STAGE="$(mktemp -d "${TMPDIR:-/tmp}/locus-smoke.XXXXXX")"
+          trap 'rm -rf "$STAGE"' EXIT
+          ditto -x -k "$ZIP" "$STAGE"
+          APP="$STAGE/Locus.app"
+
+          codesign --verify --deep --strict --verbose=2 "$APP"
+
+          if [[ -n "$TAG" ]]; then
+            spctl --assess --type execute --verbose=4 "$APP"
+          else
+            if ! spctl --assess --type execute --verbose=4 "$APP"; then
+              echo "::warning::spctl assessment did not pass on dry-run workflow_dispatch (likely ad-hoc unsigned build)."
+            fi
+          fi
+
+          for bin in \
+            "$APP/Contents/MacOS/Locus" \
+            "$APP/Contents/Helpers/locus-vision-ocr" \
+            "$APP/Contents/Helpers/locus-speech" \
+            "$APP/Contents/Helpers/llama-server"; do
+            ARCHS="$(/usr/bin/lipo -archs "$bin")"
+            if [[ "$ARCHS" != "arm64" ]]; then
+              echo "Expected $bin arch 'arm64', got '${ARCHS}'" >&2
+              exit 1
+            fi
+          done
+
+          for helper in \
+            "$APP/Contents/Helpers/locus-vision-ocr" \
+            "$APP/Contents/Helpers/locus-speech" \
+            "$APP/Contents/Helpers/llama-server"; do
+            VTOOL_OUT="$(/usr/bin/vtool -show-build "$helper")"
+            MINOS="$(printf '%s\n' "$VTOOL_OUT" | awk '$1 == "minos" { print $2; exit }')"
+            if [[ "$MINOS" != "14.0" ]]; then
+              echo "Expected $helper minos '14.0', got '${MINOS:-missing}'" >&2
+              echo "$VTOOL_OUT" >&2
+              exit 1
+            fi
+            echo "$helper: minos ${MINOS}"
+          done
+
+          set +e
+          OCR_OUT="$("$APP/Contents/Helpers/locus-vision-ocr" 2>&1)"
+          OCR_EXIT=$?
+          set -e
+          echo "locus-vision-ocr (no args) exit=${OCR_EXIT} output='${OCR_OUT}'"
+          if [[ "$OCR_EXIT" -ne 2 ]]; then
+            echo "Expected locus-vision-ocr with no args to exit 2, got ${OCR_EXIT}" >&2
+            exit 1
+          fi
+
+  build-windows:
+    name: Build Windows (x86_64)
+    runs-on: windows-2025
+    needs: preflight
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: Build locus-app (x86_64-pc-windows-msvc)
+        shell: pwsh
+        run: |
+          $root = (Get-Location).Path
+          $homeDir = $env:USERPROFILE
+          $remap = "--remap-path-prefix=$root=/locus --remap-path-prefix=$homeDir=/builder"
+          if ($env:RUSTFLAGS) {
+            $env:RUSTFLAGS = "$env:RUSTFLAGS $remap"
+          } else {
+            $env:RUSTFLAGS = $remap
+          }
+          cargo build --locked --release -p locus-app --target x86_64-pc-windows-msvc
+
+      - name: Package portable ZIP and SHA-256 checksum
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $zipName = "Locus-$env:VERSION-Windows-x86_64.zip"
+          $stageDir = Join-Path "build" "win-stage"
+          $zipPath = Join-Path "build" $zipName
+          $shaPath = "$zipPath.sha256"
+
+          if (Test-Path $stageDir) { Remove-Item -Recurse -Force $stageDir }
+          if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
+          if (Test-Path $shaPath) { Remove-Item -Force $shaPath }
+
+          New-Item -ItemType Directory -Path $stageDir | Out-Null
+          Copy-Item "target/x86_64-pc-windows-msvc/release/locus-app.exe" (Join-Path $stageDir "Locus.exe")
+          Copy-Item "LICENSE" (Join-Path $stageDir "LICENSE")
+          Copy-Item "THIRD_PARTY_LICENSES.md" (Join-Path $stageDir "THIRD_PARTY_LICENSES.md")
+          Copy-Item "README.md" (Join-Path $stageDir "README.md")
+
+          Compress-Archive -Path (Join-Path $stageDir "*") -DestinationPath $zipPath -CompressionLevel Optimal
+          $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $zipName`n" | Set-Content -Path $shaPath -NoNewline -Encoding ascii
+          Write-Host "Packaged $zipPath (sha256: $hash)"
+
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: locus-windows-x86_64
+          if-no-files-found: error
+          path: |
+            build/Locus-${{ needs.preflight.outputs.version }}-Windows-x86_64.zip
+            build/Locus-${{ needs.preflight.outputs.version }}-Windows-x86_64.zip.sha256
+
+  publish:
+    name: Draft GitHub Release
+    runs-on: ubuntu-24.04
+    needs: [preflight, smoke-macos, build-windows]
+    if: needs.preflight.outputs.tag != ''
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Verify checksums and generate SHA256SUMS.txt and locus-update.json
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+          TAG: ${{ needs.preflight.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd dist
+
+          for sidecar in Locus-*.sha256; do
+            sha256sum -c "$sidecar"
+          done
+
+          sha256sum Locus-*.dmg Locus-*.zip | sort -k2 > SHA256SUMS.txt
+
+          python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+
+          version = os.environ["VERSION"]
+          tag = os.environ["TAG"]
+          repo = os.environ["REPO"]
+          base_dl = f"https://github.com/{repo}/releases/download/{tag}"
+
+          def asset(name: str) -> dict:
+              path = Path(name)
+              h = hashlib.sha256(path.read_bytes()).hexdigest()
+              return {
+                  "name": name,
+                  "url": f"{base_dl}/{name}",
+                  "size": path.stat().st_size,
+                  "sha256": h,
+              }
+
+          mac_zip = f"Locus-{version}-macOS-arm64.zip"
+          mac_dmg = f"Locus-{version}-macOS-arm64.dmg"
+          win_zip = f"Locus-{version}-Windows-x86_64.zip"
+
+          manifest = {
+              "schema": 1,
+              "version": version,
+              "release_url": f"https://github.com/{repo}/releases/tag/{tag}",
+              "platforms": {
+                  "macos-arm64": {
+                      "channel": "stable",
+                      "install": "self_replace",
+                      "min_os": "14.0",
+                      "assets": {
+                          "zip": asset(mac_zip),
+                          "dmg": asset(mac_dmg),
+                      },
+                  },
+                  "windows-x86_64": {
+                      "channel": "stable",
+                      "install": "open_release",
+                      "assets": {
+                          "zip": asset(win_zip),
+                      },
+                  },
+              },
+          }
+
+          Path("locus-update.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          print(Path("locus-update.json").read_text(encoding="utf-8"))
+          PY
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: |
+            dist/Locus-*.dmg
+            dist/Locus-*.zip
+
+      - name: Create Draft GitHub Release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: ${{ needs.preflight.outputs.tag }}
+          draft: true
+          generate_release_notes: true
+          files: |
+            dist/Locus-*.dmg
+            dist/Locus-*.dmg.sha256
+            dist/Locus-*.zip
+            dist/Locus-*.zip.sha256
+            dist/SHA256SUMS.txt
+            dist/locus-update.json

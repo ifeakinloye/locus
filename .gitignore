@@ -1,0 +1,31 @@
+# Rust build artifacts
+/target/
+**/*.rs.bk
+
+# Swift build artifacts (legacy)
+.build/
+build/
+DerivedData/
+.swiftpm/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+.env
+.env.*
+
+# Never commit local test papers or databases
+*.db
+*.db-shm
+*.db-wal
+test-papers/
+
+# Sensitive signing, key, and certificate files
+*.p12
+*.pem
+*.key
+*.cer
+*.p8
+*.mobileprovision
+*.keychain-db

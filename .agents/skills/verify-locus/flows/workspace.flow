@@ -1,0 +1,39 @@
+# Reader and panels on the demo library: tabs, sidebars, zoom, find, paper moves, three widths.
+# args: --demo --no-onboarding --theme light
+# size: 1440x900
+wait-for "Methods"
+shot 01-workspace
+key cmd-2
+shot 02-criteria-tab
+key cmd-3
+shot 03-flags-tab
+key cmd-1
+expect "Ask about this paper"
+key cmd-\
+expect-not "Analyze all"
+shot 04-sidebar-hidden
+key cmd-\
+expect "Analyze all"
+key cmd-shift-\
+expect-not "Ask about this paper"
+shot 05-tray-hidden
+key cmd-shift-\
+key cmd-=
+expect "115%"
+key cmd-0
+expect "100%"
+key cmd-f
+type "randomized"
+expect "1 of"
+shot 06-find
+key escape
+key j
+expect "Transitional-Age"
+shot 07-next-paper
+key k
+resize 1512 982
+wait-for "Methods"
+shot 08-width-14inch
+resize 960 640
+wait-for "Methods"
+shot 09-width-minimum

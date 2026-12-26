@@ -1,0 +1,65 @@
+name: Bug report
+description: Report a crash, incorrect behavior, or UI issue in Locus.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > **Privacy warning:** Do NOT attach unpublished manuscripts, patient data, `locus.db`, or API keys. Use synthetic examples or redacted excerpts only.
+  - type: dropdown
+    id: os_arch
+    attributes:
+      label: OS and architecture
+      options:
+        - macOS Apple Silicon
+        - Windows x86_64
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: locus_version
+    attributes:
+      label: Locus version
+      description: Version from the app (or commit hash if built from source).
+      placeholder: "e.g., 1.0.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: provider
+    attributes:
+      label: AI provider used
+      options:
+        - None / Offline tutorial
+        - Built-in local model (llama-server)
+        - Ollama / LM Studio / local loopback
+        - OpenRouter
+        - Direct API key
+        - Claude Code CLI
+        - Codex CLI
+        - Antigravity CLI
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Locus with ...
+        2. Click ...
+        3. See error ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted logs or diagnostic details
+      description: Optional. Remove any paper titles, paths, API keys, or confidential text before pasting.
+      render: text

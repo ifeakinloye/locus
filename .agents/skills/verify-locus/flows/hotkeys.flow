@@ -1,0 +1,33 @@
+# Keyboard-only decisions and commands on a real database, so side effects can be read back.
+# size: 1440x900
+wait-for "Welcome to Locus"
+key escape
+click "Try tutorial project"
+wait-for "Abstract"
+shot 01-before
+key i
+wait-for "BRIDGE"
+shot 02-after-include
+key cmd-z
+shot 03-after-undo
+key e
+shot 04-after-exclude
+key d
+shot 05-decision-island
+key escape
+key ?
+expect "Next paper"
+shot 06-shortcuts
+key escape
+key cmd-,
+click "Hotkeys"
+expect "Next paper"
+key escape
+key cmd-k
+shot 07-project-switcher
+key escape
+key cmd-n
+shot 08-new-project
+key escape
+key t
+shot 09-theme-toggled

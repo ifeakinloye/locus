@@ -1,0 +1,13 @@
+# Escape must still close Settings after a slider was used and the page changed.
+# FAILED on 2026-12-23 at the last step: the slider kept keyboard focus after its page was gone.
+# args: --demo --no-onboarding
+# size: 1440x900
+wait-for "Methods"
+key cmd-,
+click "Appearance"
+click "Grain" x=985
+click "Hotkeys"
+expect "Next paper"
+key escape
+shot 01-after-escape
+expect-not "Search settings"

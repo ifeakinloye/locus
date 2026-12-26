@@ -1,0 +1,20 @@
+# New project from the keyboard, then a PDF dropped onto the window, on a real database.
+# size: 1440x900
+wait-for "Welcome to Locus"
+click "Skip"
+click "Try tutorial project"
+wait-for "Abstract"
+key cmd-k
+expect "New project"
+shot 01-project-switcher
+key escape
+key cmd-n
+expect "Project name"
+type "Verification review"
+shot 02-new-project
+key enter
+wait-for "Verification review"
+hover 700 450                  # without this a drop right after keyboard input is ignored
+drop 700 450 {skill}/flows/fixtures/verify_import.pdf
+wait-for "verify import"
+shot 03-imported

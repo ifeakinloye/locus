@@ -1,0 +1,5 @@
+# args: --demo --no-onboarding --theme light
+# The cheapest proof that the app renders offscreen and OCR can read it.
+wait-for "Criteria"
+shot smoke
+text

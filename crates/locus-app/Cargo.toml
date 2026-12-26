@@ -1,0 +1,46 @@
+[package]
+name = "locus-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+reqwest.workspace = true
+chrono.workspace = true
+# GPUI gates Window::render_to_image (dialog backdrops) behind test-support.
+gpui = "0.3.0"
+gpui-component = "1.1.0"
+gpui-kit-assets = "1.1.0"
+gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland", "x11", "test-support"] }
+image.workspace = true
+locus-ai = { path = "../locus-ai" }
+locus-core = { path = "../locus-core" }
+locus-pdf = { path = "../locus-pdf" }
+semver.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Draws onboarding groups for their blurred transitions. The versions GPUI already uses.
+core-foundation = "0.10.1"
+core-graphics = "0.24.0"
+core-text = "21.0.0"
+libc.workspace = true
+objc2-foundation = { version = "0.3", features = ["NSFileManager", "NSURL", "NSString", "NSError", "NSProcessInfo", "NSDictionary", "NSValue", "NSArray"] }
+objc2-metal = { version = "0.3", features = ["MTLDevice"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+gpui_platform_apple = "0.3.0"
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+trash = "5"

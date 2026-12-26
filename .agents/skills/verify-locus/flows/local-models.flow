@@ -1,0 +1,19 @@
+# args: --demo --no-onboarding
+# size: 1280x820
+key cmd-,
+sleep 250
+click "Providers"
+sleep 250
+shot 01-providers-list
+click "Local"
+sleep 250
+shot 02-local-card
+click "Manage models"
+sleep 250
+shot 03-models-subpage
+key escape
+sleep 200
+shot 04-back-to-providers
+key escape
+sleep 200
+shot 05-workspace-sidebar

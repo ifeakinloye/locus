@@ -1,0 +1,23 @@
+# First run on an empty library: three fast onboarding steps, API keys sub-list, real clicks, saved choices.
+# size: 1440x900
+wait-for "Connect an AI provider"
+expect "Screen full-text PDFs against your criteria"
+shot 01-providers
+click "Add key"
+expect "Anthropic API"
+expect "OpenAI API"
+expect "Gemini API"
+expect "OpenRouter"
+shot 02-api-keys
+key escape
+expect "Connect an AI provider"
+click "Set up later"
+expect "Choose a folder for Locus"
+shot 03-folder
+click "Continue"
+expect "Start screening"
+shot 04-start
+click "Try tutorial project"
+wait-for "Projects"
+expect-not "Start screening"
+shot 05-tutorial-project
