@@ -436,16 +436,14 @@ impl CodexClient {
                 "approvalPolicy": "never",
                 "sandbox": "read-only"
             });
-            if let Some(ref model) = config.model {
-                if !model.trim().is_empty() {
+            if let Some(ref model) = config.model
+                && !model.trim().is_empty() {
                     thread_params["model"] = json!(model.trim());
                 }
-            }
-            if let Some(ref sys) = config.system_prompt {
-                if !sys.trim().is_empty() {
+            if let Some(ref sys) = config.system_prompt
+                && !sys.trim().is_empty() {
                     thread_params["developerInstructions"] = json!(sys.trim());
                 }
-            }
             write_frame(
                 &mut stdin,
                 json!({
@@ -570,12 +568,10 @@ impl CodexClient {
                             let ty = item.get("type").and_then(Value::as_str).unwrap_or("");
                             if !saw_delta
                                 && matches!(ty, "agentMessage" | "agent_message" | "message")
-                            {
-                                if let Some(t) = item.get("text").and_then(Value::as_str) {
+                                && let Some(t) = item.get("text").and_then(Value::as_str) {
                                     full_text.push_str(t);
                                     emit(events, StreamEvent::TextDelta { text: t.into() });
                                 }
-                            }
                         }
                     }
                     "turn/completed" => {

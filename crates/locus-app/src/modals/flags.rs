@@ -85,6 +85,7 @@ pub struct FlagsForm {
     last_selected: Option<(FlagPolarity, String)>,
     dragging: Option<FlagDragState>,
     pub(super) scroll: ScrollHandle,
+    #[allow(clippy::type_complexity)]
     bucket_bounds: Rc<RefCell<Vec<(FlagPolarity, Bounds<Pixels>)>>>,
     undo_stack: Vec<FlagUndo>,
     status: Option<String>,

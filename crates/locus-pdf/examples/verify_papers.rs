@@ -74,8 +74,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     pdfs.sort();
 
     println!(
-        "{:<34} {:>5} {:>7} {:>8} {:>8} {:>5} {}",
-        "PAPER", "PAGES", "PARSEms", "TEXTms", "RENDms", "BOXES", "STATUS / QUOTE"
+        "{:<34} {:>5} {:>7} {:>8} {:>8} {:>5} STATUS / QUOTE",
+        "PAPER", "PAGES", "PARSEms", "TEXTms", "RENDms", "BOXES"
     );
     println!("{}", "-".repeat(115));
 

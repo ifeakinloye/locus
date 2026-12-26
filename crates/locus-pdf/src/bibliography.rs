@@ -171,7 +171,7 @@ fn info(bytes: &[u8]) -> Option<String> {
             return None;
         }
         let units = data
-            .chunks_exact(2)
+            .as_chunks::<2>().0.iter()
             .map(|b| u16::from_be_bytes([b[0], b[1]]))
             .collect::<Vec<_>>();
         clean(&String::from_utf16(&units).ok()?)
@@ -217,9 +217,7 @@ fn doi(text: &str, labeled: bool) -> Option<String> {
         if labeled && hit.get(1).is_none() {
             continue;
         }
-        let Some(id) = normalize_doi_token(&hit[2]) else {
-            return None;
-        };
+        let id = normalize_doi_token(&hit[2])?;
         if found.as_ref().is_some_and(|old| old != &id) {
             return None;
         }
@@ -356,7 +354,7 @@ fn select_dominant_doi(hits: &[(String, bool)]) -> Option<String> {
         .filter(|(_, (_, m))| *m > 0)
         .map(|(&id, (_, m))| (id, *m))
         .collect();
-    margin_ranked.sort_by(|a, b| b.1.cmp(&a.1));
+    margin_ranked.sort_by_key(|entry| std::cmp::Reverse(entry.1));
     match margin_ranked.as_slice() {
         [(winner, _)] => Some((*winner).to_string()),
         [(winner, w_count), (_, second_count), ..] if w_count > second_count => {
@@ -452,11 +450,10 @@ fn xmp(xml: &str) -> Option<Bibliography> {
                 }
             }
             for attr in node.attributes() {
-                if attr.name() == name {
-                    if let Some(val) = clean(attr.value()) {
+                if attr.name() == name
+                    && let Some(val) = clean(attr.value()) {
                         out.push(val);
                     }
-                }
             }
         }
         out
@@ -593,13 +590,10 @@ impl PdfDocument {
                 .as_ref()
                 .map_or(0, PageText::char_count)
                 < SCANNED_PAGE_CHAR_THRESHOLD
-        {
-            if let Ok(Some(ocr_p0)) = crate::ocr::ocr_page_zero(self, 2.0) {
-                if !ocr_p0.is_empty() {
+            && let Ok(Some(ocr_p0)) = crate::ocr::ocr_page_zero(self, 2.0)
+                && !ocr_p0.is_empty() {
                     page0 = Some(ocr_p0);
                 }
-            }
-        }
 
         let page1 = if page_count > 1 {
             self.extract_page_text(1)

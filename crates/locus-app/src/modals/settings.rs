@@ -36,15 +36,15 @@ use crate::provider_card::{
     ProviderCardHost, format_openrouter_credit, save_custom_local_endpoint,
 };
 use crate::provider_limits::{
-    DEFAULT_CUSTOM_LOCAL_URL, LimitTone, active_windows, expected_remaining_percent,
+    Budget, DEFAULT_CUSTOM_LOCAL_URL, active_windows, expected_remaining_percent,
     format_reset_countdown, format_snapshot_age, limit_tone, now_epoch_secs, remaining_percent,
-    title_case_plan, window_kind_label,
+    title_case_plan, window_label, window_tip,
 };
 use crate::session::start_of_today_ms;
 use crate::theme::{Palette, install_custom_font};
 use crate::ui::{
-    ButtonKind, button, icon, icon_button, menu_choice, popover, presence, segment, segments,
-    switch, text_field, tooltip, tooltip_always,
+    ButtonKind, button, button_enabled, icon, icon_button, limit_bar, menu_choice, popover,
+    presence, segment, segments, switch, text_field, tooltip, tooltip_always,
 };
 use crate::updater::{self, UpdateState};
 
@@ -634,7 +634,7 @@ impl LocusApp {
     ) {
         self.last_settings_page = page;
         self.settings_provider_view = OnboardingProviderView::List;
-        self.project_menu_open = false;
+        self.dismiss_rail_menus();
         self.focus_handle.focus(window, cx);
         if page == SettingsPage::Providers {
             self.refresh_provider_auth(cx);
@@ -1728,16 +1728,20 @@ impl LocusApp {
                 UpdateState::Available(r) => (
                     Some(format!("Locus {} available", r.version)),
                     t.accent_text,
-                    "Download update",
+                    if cfg!(target_os = "macos") {
+                        "Download update"
+                    } else {
+                        "Open download page"
+                    },
                     true,
-                    1u8,
+                    if cfg!(target_os = "macos") { 1u8 } else { 5u8 },
                 ),
                 UpdateState::Downloading {
                     received, total, ..
                 } => {
                     let msg = match total {
                         Some(tb) if *tb > 0 => format!(
-                            "Downloading {} / {}",
+                            "Downloading {} of {}",
                             updater::format_bytes(*received),
                             updater::format_bytes(*tb)
                         ),
@@ -1806,18 +1810,29 @@ impl LocusApp {
                 .child(msg)
         });
 
-        let action_btn = button("settings-update-action", action_label, ButtonKind::Secondary, t)
-            .when(!action_enabled, |el| el.opacity(0.45).cursor_default())
-            .when(action_enabled, |el| {
-                el.on_click(cx.listener(move |this, _, _, cx| match action_kind {
-                    0 => this.check_for_updates(true, cx),
-                    1 => this.start_update_download(cx),
-                    2 => this.cancel_update_download(cx),
-                    3 => this.install_staged_update(cx),
-                    4 => this.open_manual_update_installer(cx),
-                    _ => {}
-                }))
-            });
+        let release_url = self.update_state.release().map(|r| r.release_url.clone());
+        let action_btn = button_enabled(
+            "settings-update-action",
+            action_label,
+            ButtonKind::Secondary,
+            action_enabled,
+            t,
+        )
+        .when(action_enabled, |el| {
+            el.on_click(cx.listener(move |this, _, _, cx| match action_kind {
+                0 => this.check_for_updates(true, cx),
+                1 => this.start_update_download(cx),
+                2 => this.cancel_update_download(cx),
+                3 => this.install_staged_update(cx),
+                4 => this.open_manual_update_installer(cx),
+                5 => {
+                    if let Some(url) = &release_url {
+                        cx.open_url(url);
+                    }
+                }
+                _ => {}
+            }))
+        });
 
         let row_control = div()
             .min_w_0()
@@ -2654,29 +2669,12 @@ impl LocusApp {
             let left_pct = remaining_percent(win.used_percent);
             let expected_left = expected_remaining_percent(win.duration_secs, win.resets_at, now_secs);
             let tone = limit_tone(left_pct, expected_left);
-            let bar_color = match tone {
-                LimitTone::Exhausted => t.red,
-                LimitTone::PaceWarning => t.amber,
-                LimitTone::Normal => t.text_secondary,
-            };
-            let pct_color = match tone {
-                LimitTone::Exhausted => t.red,
-                LimitTone::PaceWarning => t.amber,
-                LimitTone::Normal => t.text_muted,
-            };
-            let label = match win.scope.as_deref().filter(|v| !v.trim().is_empty()) {
-                Some(scope) if win.kind == locus_ai::WindowKind::Other => scope.to_string(),
-                Some(scope) => format!("{} ({scope})", window_kind_label(win.kind)),
-                None => window_kind_label(win.kind).to_string(),
-            };
+            let label = window_label(win);
             let countdown = win
                 .resets_at
                 .map(|r| format_reset_countdown(r, now_secs))
                 .unwrap_or_default();
-            let tip = match expected_left {
-                Some(exp) => format!("{left_pct:.0}% left (expected {exp:.0}% at this point)"),
-                None => format!("{left_pct:.0}% left"),
-            };
+            let tip = window_tip(left_pct, expected_left);
 
             div()
                 .id(row_id)
@@ -2705,46 +2703,16 @@ impl LocusApp {
                             div()
                                 .flex_shrink_0()
                                 .text_size(px(12.))
-                                .text_color(pct_color)
+                                .text_color(tone.text_color(t))
                                 .child(format!("{left_pct:.0}% left")),
                         ),
                 )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .h(px(14.))
-                        .relative()
-                        .flex()
-                        .items_center()
-                        .child(
-                            div()
-                                .w_full()
-                                .h(px(6.))
-                                .rounded_full()
-                                .bg(t.hover_fill)
-                                .overflow_hidden()
-                                .child(
-                                    div()
-                                        .h_full()
-                                        .rounded_full()
-                                        .bg(bar_color)
-                                        .w(relative((left_pct / 100.0).clamp(0.0, 1.0))),
-                                ),
-                        )
-                        .when_some(expected_left, |el, exp| {
-                            el.child(
-                                div()
-                                    .absolute()
-                                    .top(px(1.))
-                                    .h(px(12.))
-                                    .w(px(1.5))
-                                    .rounded_full()
-                                    .bg(t.text.opacity(0.55))
-                                    .left(relative((exp / 100.0).clamp(0.0, 1.0))),
-                            )
-                        }),
-                )
+                .child(div().flex_1().min_w_0().child(limit_bar(
+                    left_pct,
+                    expected_left,
+                    tone.bar_color(t),
+                    t,
+                )))
                 .child(
                     div()
                         .w(px(76.))
@@ -2758,19 +2726,8 @@ impl LocusApp {
         };
 
         let mut win_idx: usize = 0;
-        let mut any_quota_loading = false;
-        for kind in [
-            ProviderKind::Codex,
-            ProviderKind::Claude,
-            ProviderKind::Antigravity,
-        ] {
-            if !accounts.is_connected(kind) || accounts.billing(kind) == ProviderBilling::Api {
-                continue;
-            }
+        for kind in accounts.subscription_providers() {
             let state = accounts.quotas.get(&kind).unwrap_or(&QuotaState::Unchecked);
-            if matches!(state, QuotaState::Loading) {
-                any_quota_loading = true;
-            }
             let plan = match state {
                 QuotaState::Ready(q) => q.plan.clone(),
                 _ => None,
@@ -2849,7 +2806,7 @@ impl LocusApp {
                         let msg = if kind == ProviderKind::Claude {
                             "Updates after next Claude run."
                         } else {
-                            "Limits not reported by CLI."
+                            "No limits reported."
                         };
                         sub_rows.push(quiet_row(msg.to_string(), t.text_muted));
                     } else {
@@ -2869,7 +2826,7 @@ impl LocusApp {
                 }
                 QuotaState::NotReported => {
                     sub_rows.push(quiet_row(
-                        "Limits not reported by CLI.".to_string(),
+                        "No limits reported.".to_string(),
                         t.text_muted,
                     ));
                 }
@@ -2929,19 +2886,7 @@ impl LocusApp {
             );
 
             if let Some(info) = info {
-                if let Some(limit) = info.limit.filter(|&l| l.is_finite() && l > 0.0) {
-                    let rem = info
-                        .limit_remaining
-                        .unwrap_or_else(|| (limit - info.usage.unwrap_or(0.0)).max(0.0))
-                        .clamp(0.0, limit);
-                    let pct = ((rem / limit) * 100.0).clamp(0.0, 100.0);
-                    let bar_color = if pct <= 0.5 {
-                        t.red
-                    } else if pct <= 15.0 {
-                        t.amber
-                    } else {
-                        t.text_secondary
-                    };
+                if let Some(key) = Budget::of_openrouter_key(info) {
                     or_rows.push(
                         div()
                             .h(px(36.))
@@ -2965,32 +2910,16 @@ impl LocusApp {
                                     .child(
                                         div()
                                             .text_size(px(12.))
-                                            .text_color(if pct <= 0.5 {
-                                                t.red
-                                            } else if pct <= 15.0 {
-                                                t.amber
-                                            } else {
-                                                t.text_muted
-                                            })
-                                            .child(format!("${rem:.2} left")),
+                                            .text_color(key.tone.text_color(t))
+                                            .child(format!("${:.2} left", key.left)),
                                     ),
                             )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .h(px(6.))
-                                    .rounded_full()
-                                    .bg(t.hover_fill)
-                                    .overflow_hidden()
-                                    .child(
-                                        div()
-                                            .h_full()
-                                            .rounded_full()
-                                            .bg(bar_color)
-                                            .w(relative((pct / 100.0) as f32)),
-                                    ),
-                            )
+                            .child(div().flex_1().min_w_0().child(limit_bar(
+                                key.left_pct,
+                                None,
+                                key.tone.bar_color(t),
+                                t,
+                            )))
                             .child(
                                 div()
                                     .w(px(76.))
@@ -2998,7 +2927,7 @@ impl LocusApp {
                                     .text_right()
                                     .text_size(px(12.))
                                     .text_color(t.text_muted)
-                                    .child(format!("of ${limit:.2}")),
+                                    .child(format!("of ${:.2}", key.limit)),
                             )
                             .into_any_element(),
                     );
@@ -3129,7 +3058,7 @@ impl LocusApp {
                     .child(
                         section("Usage and limits").child(
                             button("refresh-quotas", "Refresh", ButtonKind::Quiet, t)
-                                .when(any_quota_loading, |b| b.opacity(0.45))
+                                .when(accounts.quotas_checking, |b| b.opacity(0.45))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.refresh_quotas(cx);
                                 })),
@@ -3571,12 +3500,14 @@ mod tests {
         );
         assert!(secondary_provider_choices(&[ProviderKind::Local], true).is_empty());
 
-        let mut s = AppSettings::default();
-        s.primary_provider = "local".into();
-        s.primary_model = Some("qwen3.5-9b".into());
-        s.secondary_provider = Some("local".into());
-        s.secondary_model = Some("qwen3.5-4b".into());
-        s.local_endpoint = LocalEndpointConfig::BuiltIn;
+        let mut s = AppSettings {
+            primary_provider: "local".into(),
+            primary_model: Some("qwen3.5-9b".into()),
+            secondary_provider: Some("local".into()),
+            secondary_model: Some("qwen3.5-4b".into()),
+            local_endpoint: LocalEndpointConfig::BuiltIn,
+            ..AppSettings::default()
+        };
         let catalog = locus_ai::ProviderModels::default();
         assert_eq!(
             dual_conflict(&s, &catalog),

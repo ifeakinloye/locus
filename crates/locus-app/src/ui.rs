@@ -10,7 +10,7 @@ use gpui::{
     Element, ElementId, Entity, FontWeight, GlobalElementId, Hsla, InspectorElementId,
     InteractiveElement, IntoElement, LayoutId, MouseButton, ParentElement, Pixels, RenderImage,
     SharedString, SpringAnimation, SpringConfig, Stateful, StatefulInteractiveElement, Styled,
-    Window, div, point, px,
+    Window, div, point, px, relative,
 };
 use gpui_component::Icon;
 use gpui_component::input::{Input, InputState};
@@ -23,12 +23,15 @@ use crate::theme::Palette;
 icon_assets!(
     ExtraIcons,
     [
+        CircleArrowUp,
+        CircleDashed,
         Download,
         Eraser,
         ExternalLink,
         FilePlus,
         Flag,
         FolderInput,
+        Gauge,
         Keyboard,
         Link,
         ListChecks,
@@ -399,7 +402,7 @@ fn mark_outline(svg: &[u8]) -> Vec<(f32, f32)> {
     // The first pair is the start, and every six numbers after it are one cubic curve.
     let mut start = (numbers[0], numbers[1]);
     let mut points = vec![start];
-    for curve in numbers[2..].chunks_exact(6) {
+    for curve in numbers[2..].as_chunks::<6>().0 {
         for step in 1..=STEPS {
             let t = f32::from(step) / f32::from(STEPS);
             let u = 1.0 - t;
@@ -474,7 +477,7 @@ impl gpui::Global for UiPrefs {}
 
 fn tooltips_enabled(cx: &App) -> bool {
     cx.try_global::<UiPrefs>()
-        .map_or(true, |prefs| prefs.show_tooltips)
+        .is_none_or(|prefs| prefs.show_tooltips)
 }
 
 fn empty_tooltip(_window: &mut Window, cx: &mut App) -> AnyView {
@@ -664,6 +667,17 @@ pub fn button(
     kind: ButtonKind,
     t: Palette,
 ) -> Stateful<Div> {
+    button_enabled(id, label, kind, true, t)
+}
+
+/// Same geometry and fill as [`button`], omitting hover styling and pointer cursor when disabled.
+pub fn button_enabled(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    kind: ButtonKind,
+    enabled: bool,
+    t: Palette,
+) -> Stateful<Div> {
     let (bg, hover, fg) = match kind {
         ButtonKind::Primary => (t.primary_bg, t.primary_hover, t.primary_fg),
         ButtonKind::Secondary => (t.selected_fill, t.island_btn_hover, t.text),
@@ -684,8 +698,10 @@ pub fn button(
         .items_center()
         .justify_center()
         .gap(px(6.))
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
+        .when(enabled, |el| {
+            el.cursor_pointer().hover(move |s| s.bg(hover))
+        })
+        .when(!enabled, |el| el.opacity(0.45).cursor_default())
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(label.into())
 }
@@ -978,6 +994,14 @@ impl<T> Presence<T> {
         }
     }
 
+    /// Fades and slides an upward-opening popover into place from its trigger below.
+    pub fn rise(&self, el: impl Styled + IntoElement) -> Fading {
+        Fading {
+            dy: px((1.0 - self.shown) * TRAVEL),
+            ..self.fade(el)
+        }
+    }
+
     /// Fades in place.
     pub fn fade(&self, el: impl Styled + IntoElement) -> Fading {
         self.inert(el.opacity(self.shown))
@@ -1067,6 +1091,56 @@ impl Element for Fading {
     }
 }
 
+/// How much of a limit is left, with an optional tick where even use would have left it.
+pub fn limit_bar(
+    left_pct: f32,
+    expected_left_pct: Option<f32>,
+    bar_color: Hsla,
+    t: Palette,
+) -> Div {
+    let depleted = left_pct <= 0.5 && bar_color == t.red;
+    let track_bg = if depleted {
+        t.red_soft
+    } else {
+        t.selected_fill
+    };
+    let tick = expected_left_pct.filter(|&exp| left_pct > 0.5 && exp > 2.0 && exp < 98.0);
+    div()
+        .relative()
+        .w_full()
+        .h(px(12.))
+        .flex()
+        .items_center()
+        .child(
+            div()
+                .w_full()
+                .h(px(6.))
+                .rounded_full()
+                .bg(track_bg)
+                .overflow_hidden()
+                .child(
+                    div()
+                        .h_full()
+                        .rounded_full()
+                        .bg(bar_color)
+                        .w(relative((left_pct / 100.0).clamp(0.0, 1.0))),
+                ),
+        )
+        .when_some(tick, |el, exp| {
+            el.child(
+                div()
+                    .absolute()
+                    .top(px(1.))
+                    .left(relative((exp / 100.0).clamp(0.0, 1.0)))
+                    .ml(px(-0.75))
+                    .w(px(1.5))
+                    .h(px(10.))
+                    .rounded_full()
+                    .bg(t.text.opacity(0.55)),
+            )
+        })
+}
+
 pub fn dot(size: f32, color: Hsla) -> Div {
     div()
         .size(px(size))
@@ -1122,6 +1196,28 @@ mod tests {
             assert!(slugs.insert(entry.slug), "{} is listed twice", entry.slug);
             let path = entry.icon.path();
             assert_eq!(path.as_ref(), format!("icons/{}.svg", entry.slug));
+            assert!(
+                matches!(AppAssets.load(&path), Ok(Some(_))),
+                "{path} is not bundled"
+            );
+        }
+    }
+
+    #[test]
+    fn sidebar_utility_icons_are_bundled() {
+        for name in [
+            IconName::Settings,
+            IconName::Gauge,
+            IconName::CircleArrowUp,
+            IconName::CircleDashed,
+            IconName::CircleCheck,
+            IconName::CircleAlert,
+            IconName::RotateCw,
+            IconName::ArrowDown,
+            IconName::ChevronRight,
+            IconName::RefreshCw,
+        ] {
+            let path = name.path();
             assert!(
                 matches!(AppAssets.load(&path), Ok(Some(_))),
                 "{path} is not bundled"

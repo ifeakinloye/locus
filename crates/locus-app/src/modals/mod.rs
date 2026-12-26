@@ -155,7 +155,7 @@ fn next_auto_pick_icon(current: &str, name: &str, protocol: &str) -> String {
         })
         .collect();
     // Stable, so ties keep catalog order.
-    scored.sort_by(|a, b| b.1.cmp(&a.1));
+    scored.sort_by_key(|entry| std::cmp::Reverse(entry.1));
     let mut slugs: Vec<&str> = scored.into_iter().take(5).map(|(slug, _)| slug).collect();
     if slugs.is_empty() {
         slugs.extend(FALLBACK);
@@ -356,7 +356,7 @@ impl LocusApp {
     }
 
     pub fn open_modal(&mut self, kind: ModalKind, window: &mut Window, cx: &mut Context<Self>) {
-        self.project_menu_open = false;
+        self.dismiss_rail_menus();
         self.focus_handle.focus(window, cx);
         let modal =
             match (kind, &self.workspace) {

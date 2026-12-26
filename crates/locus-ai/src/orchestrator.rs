@@ -1186,7 +1186,6 @@ impl Orchestrator {
                     system_prompt: Some(turn.system.to_string()),
                     mcp_url,
                     mcp_bearer_token,
-                    ..Default::default()
                 };
                 let extras = CodexTurnExtras {
                     output_schema: turn.output_schema,
@@ -1796,10 +1795,8 @@ exit 134
         let idx_with = prompt::SentenceIndex::from_context(&with_other);
         assert_eq!(idx_without, idx_with);
         assert!(!idx_without.spans().is_empty());
-        assert_eq!(
-            with_other.find("Other screener (Gemini Helium):").unwrap()
-                < with_other.rfind("<paper>").unwrap(),
-            true
+        assert!(
+            with_other.find("Other screener (Gemini Helium):").unwrap() < with_other.rfind("<paper>").unwrap()
         );
     }
 }

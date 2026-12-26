@@ -75,7 +75,7 @@ impl LocusApp {
     pub fn open_share(&mut self, scope: ShareScope, window: &mut Window, cx: &mut Context<Self>) {
         self.commit_note(cx);
         self.share_menu_open = false;
-        self.paper_menu = None;
+        self.dismiss_rail_menus();
         self.focus_handle.focus(window, cx);
 
         let current_id = self.current().map(|e| e.paper.id.clone());
@@ -1207,6 +1207,7 @@ pub fn project_citations_export_with_notes(
     }
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn project_citations_export(
     ws: &crate::workspace::Workspace,
     filter: ExportPaperFilter,

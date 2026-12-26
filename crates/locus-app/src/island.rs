@@ -1393,6 +1393,7 @@ impl LocusApp {
         )
     }
     #[cfg(test)]
+    #[allow(clippy::type_complexity)]
     pub(crate) fn island_test_state(
         &self,
         t: Palette,

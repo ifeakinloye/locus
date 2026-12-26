@@ -58,7 +58,7 @@ impl PageBitmap {
     /// Convert to BGRA8 (expected by GPUI `RenderImage`).
     pub fn to_bgra(&self) -> Vec<u8> {
         let mut bgra = self.rgba.clone();
-        for px in bgra.chunks_exact_mut(4) {
+        for px in bgra.as_chunks_mut::<4>().0 {
             px.swap(0, 2);
         }
         bgra
@@ -121,11 +121,10 @@ impl PageBitmap {
     /// Save this bitmap as a PNG file on disk.
     pub fn save_png(&self, path: &Path) -> Result<(), PdfError> {
         let bytes = self.encode_png()?;
-        if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() {
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty() {
                 std::fs::create_dir_all(parent)?;
             }
-        }
         std::fs::write(path, bytes)?;
         Ok(())
     }
@@ -308,7 +307,7 @@ impl PdfDocument {
         let mut rgba = vec![0u8; src.len()];
 
         // Composite premultiplied RGBA over opaque white to produce straight RGBA8.
-        for (out, p) in rgba.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+        for (out, p) in rgba.as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<4>().0) {
             let inv_a = 255u8.saturating_sub(p[3]);
             out[0] = p[0].saturating_add(inv_a);
             out[1] = p[1].saturating_add(inv_a);

@@ -31,13 +31,16 @@ use crate::island::thinking_glyph;
 use crate::modals::{ModalKind, ResetScope, ShareScope};
 use crate::pdf_stage::progress_bar;
 use crate::project_drag::PROJECT_ROW_H;
+use crate::provider_limits::{
+    LimitTone, format_checked_age, limit_status_with_daily_cap, now_epoch_secs,
+};
 use crate::theme::Palette;
 use crate::ui::{
-    ButtonKind, Presence, button, command_icon_button, command_icon_button_as, command_tooltip,
-    command_tooltip_as, dot, field, filter_icon, icon, icon_button, icon_button_custom, menu_item,
-    popover, presence, render_project_symbol, tooltip,
+    ButtonKind, Presence, button, button_enabled, command_icon_button, command_icon_button_as,
+    command_tooltip, command_tooltip_as, dot, field, filter_icon, icon, icon_button,
+    icon_button_custom, menu_item, popover, presence, render_project_symbol, tooltip,
 };
-use crate::updater::{self, UpdateState};
+use crate::updater::{self, AssetKind, Release, UpdateState};
 use crate::workspace::{ListFilter, ListSort, PaperEntry, PdfState, RowStatus, SettledFilter, Workspace};
 
 /// How many settled papers show before "Show more".
@@ -48,8 +51,10 @@ const REOPEN_FROM: f32 = 22.0;
 const SETTLE_DROP: f32 = 20.0;
 /// The room a section keeps above itself at rest, for the hairline that sets it apart.
 pub const DIVIDER_H: f32 = 8.0;
+/// How far down from its top edge a scrolled list dissolves into the sidebar.
+pub(crate) const TOP_FADE_H: f32 = 18.0;
 /// How far up from its bottom edge the list fades out.
-const FADE_H: f32 = 26.0;
+pub(crate) const FADE_H: f32 = 22.0;
 /// Room after the last row, so that it can scroll clear of the fade.
 const LIST_TRAIL: f32 = 18.0;
 /// The size of a hovered row's buttons and of their icons.
@@ -57,9 +62,13 @@ const ROW_ACTION: f32 = 18.0;
 const ROW_ACTION_ICON: f32 = 11.0;
 /// Leave room for the status beside pin, share, and settle on narrow sidebars.
 const SETTLE_LABEL_MIN_WIDTH: f32 = 250.0;
+/// The bulk bar spells out its last action from this width, and "selected" from the one below.
+const BULK_LABEL_MIN_W: f32 = 316.0;
+const BULK_COUNT_MIN_W: f32 = 264.0;
 /// The room between the footer's parts.
-const FOOT_GAP: f32 = 5.0;
-const ANALYZE_ALL_H: f32 = 28.0;
+const FOOT_GAP: f32 = 8.0;
+/// The room above the footer's first part, once it has one.
+const FOOT_LEAD: f32 = 6.0;
 const BATCH_PREVIEW_H: f32 = 68.0;
 const POWER_NOTE_H: f32 = 18.0;
 const POWER_NOTE_GAP: f32 = 4.0;
@@ -147,6 +156,12 @@ impl LocusApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let scroll_top = self.list_state.logical_scroll_top();
+        let top_fade_strength = if scroll_top.item_ix > 0 {
+            1.0
+        } else {
+            (f32::from(scroll_top.offset_in_item) / 14.0).clamp(0.0, 1.0)
+        };
         let list = div()
             .flex_1()
             .min_h_0()
@@ -154,6 +169,7 @@ impl LocusApp {
             .flex()
             .flex_col()
             .child(self.render_paper_list(t, cx))
+            .children((top_fade_strength > 0.01).then(|| list_top_fade(t, top_fade_strength)))
             .child(list_fade(t))
             // Drawn over the fade, as a heading can wait at the bottom edge.
             .children(self.render_drop_heads(t));
@@ -195,7 +211,8 @@ impl LocusApp {
             .flex_col()
             .bg(t.sidebar_bg)
             .px(px(10.))
-            .pb(px(10.))
+            // Levels the utility strip with the right sidebar's last row.
+            .pb(px(9.))
             .when(t.grain_opacity > 0.001, |el| {
                 el.child(crate::theme::grain_layer(
                     self.grain_image.clone(),
@@ -453,8 +470,8 @@ impl LocusApp {
             }))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(|this, _, _, cx| {
+                this.dismiss_rail_menus();
                 this.project_menu_open = !this.menu_was_open;
-                this.list_menu = None;
                 cx.notify();
             }))
             .child(lead_spacer)
@@ -755,8 +772,8 @@ impl LocusApp {
                             this.menu_was_open = this.list_menu == Some(ListMenu::Filter);
                         }))
                         .on_click(cx.listener(|this, _, _, cx| {
+                            this.dismiss_rail_menus();
                             this.list_menu = (!this.menu_was_open).then_some(ListMenu::Filter);
-                            this.project_menu_open = false;
                             cx.notify();
                         })),
                     )
@@ -781,8 +798,8 @@ impl LocusApp {
             }))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(|this, _, _, cx| {
+                this.dismiss_rail_menus();
                 this.list_menu = (!this.menu_was_open).then_some(ListMenu::Add);
-                this.project_menu_open = false;
                 cx.notify();
             }))
             .child(icon(IconName::Plus, 15., t.text));
@@ -1066,9 +1083,21 @@ impl LocusApp {
             }
             return empty_list_note("No papers match", t).into_any_element();
         }
+        let glass_opacities: std::sync::Arc<Vec<f32>> = if t.glass_active {
+            std::sync::Arc::new(
+                (0..self.list_rows.len())
+                    .map(|ix| self.glass_row_opacity(ix))
+                    .collect(),
+            )
+        } else {
+            std::sync::Arc::new(Vec::new())
+        };
         list(
             self.list_state.clone(),
-            cx.processor(move |this, ix, window, cx| this.render_list_row(ix, t, window, cx)),
+            cx.processor(move |this, ix, window, cx| {
+                let opacity = glass_opacities.get(ix).copied().unwrap_or(1.0);
+                this.render_list_row(ix, opacity, t, window, cx)
+            }),
         )
         .size_full()
         .into_any_element()
@@ -1077,6 +1106,7 @@ impl LocusApp {
     fn render_list_row(
         &self,
         ix: usize,
+        glass_opacity: f32,
         t: Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -1118,6 +1148,7 @@ impl LocusApp {
         div()
             .relative()
             .when(ix + 1 == self.list_rows.len(), |el| el.pb(px(LIST_TRAIL)))
+            .when(glass_opacity < 0.999, |el| el.opacity(glass_opacity))
             .child(drawn)
             .with_spring(
                 SharedString::from(format!("flow-{}-{key}", self.glide.generation)),
@@ -1127,6 +1158,43 @@ impl LocusApp {
                 |el, y: f32| el.top(px(y)),
             )
             .into_any_element()
+    }
+
+    /// In Liquid Glass mode, dissolve rows softly by opacity as they cross the top or bottom edge
+    /// instead of painting an opaque gradient band over the translucent sidebar.
+    fn glass_row_opacity(&self, ix: usize) -> f32 {
+        let Some(bounds) = self.list_state.bounds_for_item(ix) else {
+            return 1.0;
+        };
+        let vp = self.list_state.viewport_bounds();
+        let vp_h = f32::from(vp.size.height);
+        if vp_h <= 1.0 {
+            return 1.0;
+        }
+        let item_top = f32::from(bounds.top());
+        let item_bottom = f32::from(bounds.bottom());
+        let vp_top = f32::from(vp.top());
+        let vp_bottom = f32::from(vp.bottom());
+
+        let scroll_top = self.list_state.logical_scroll_top();
+        let scrolled_top =
+            scroll_top.item_ix > 0 || f32::from(scroll_top.offset_in_item) > 1.0;
+
+        let top_factor = if scrolled_top && item_top < vp_top + TOP_FADE_H {
+            let visible_past_top = (item_bottom - vp_top).max(0.0);
+            let span = f32::from(bounds.size.height).clamp(1.0, TOP_FADE_H * 2.0);
+            (visible_past_top / span).clamp(0.18, 1.0)
+        } else {
+            1.0
+        };
+        let bottom_factor = if item_bottom > vp_bottom - FADE_H {
+            let visible_above_bottom = (vp_bottom - item_top).max(0.0);
+            let span = f32::from(bounds.size.height).clamp(1.0, FADE_H * 2.0);
+            (visible_above_bottom / span).clamp(0.18, 1.0)
+        } else {
+            1.0
+        };
+        top_factor.min(bottom_factor)
     }
 
     pub fn toggle_settled_section(&mut self, cx: &mut Context<Self>) {
@@ -1159,8 +1227,8 @@ impl LocusApp {
         }))
         .on_click(cx.listener(|this, _, _, cx| {
             cx.stop_propagation();
+            this.dismiss_rail_menus();
             this.list_menu = (!this.menu_was_open).then_some(ListMenu::Settled);
-            this.project_menu_open = false;
             cx.notify();
         }));
         let filter = div()
@@ -1369,13 +1437,12 @@ impl LocusApp {
     }
 
     pub fn open_paper_menu(&mut self, id: &str, at: Point<Pixels>, cx: &mut Context<Self>) {
+        self.dismiss_rail_menus();
         self.paper_menu = Some(PaperMenu {
             paper_id: id.to_string(),
             at,
             moving: false,
         });
-        self.list_menu = None;
-        self.project_menu_open = false;
         cx.notify();
     }
 
@@ -2069,42 +2136,52 @@ impl LocusApp {
 
     // --- Footer -----------------------------------------------------------------------------
 
+    /// Project cards (batch, formatting, bulk selection) sit above the single-line bottom strip.
     fn render_footer(
         &self,
         t: Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let batch = self.render_batch(t, cx);
+        let format = self.render_format_progress(t, window, cx);
+        let reanalyze = self.render_reanalyze_outdated(t, cx);
+        let (slot, slot_h) = self.render_footer_slot(t, window, cx);
+        let working =
+            batch.is_some() || format.is_some() || reanalyze.is_some() || slot_h > 0.0;
+        let part = |el: AnyElement| div().pb(px(FOOT_GAP)).child(el);
         div()
             .flex_shrink_0()
-            .pt(px(6.))
             .flex()
             .flex_col()
-            .children(
-                self.render_batch(t, cx)
-                    .map(|card| div().pb(px(FOOT_GAP)).child(card)),
-            )
-            .children(
-                self.render_format_progress(t, window, cx)
-                    .map(|pill| div().pb(px(FOOT_GAP)).child(pill)),
-            )
-            .children(
-                self.render_reanalyze_outdated(t, cx)
-                    .map(|btn| div().pb(px(FOOT_GAP)).child(btn)),
-            )
-            .child(self.render_footer_slot(t, window, cx))
+            .child(div().flex_shrink_0().with_spring(
+                "footer-lead",
+                SpringAnimation::new(footer_spring()).to(if working { FOOT_LEAD } else { 0.0 }),
+                |el, height: f32| el.h(px(height.max(0.0))),
+            ))
+            .children(batch.map(part))
+            .children(format.map(part))
+            .children(reanalyze.map(part))
+            .child(slot)
             .child(
                 div()
+                    .relative()
+                    .h(px(26.))
+                    .flex_shrink_0()
                     .flex()
                     .items_center()
-                    .justify_between()
+                    .gap(px(4.))
                     .child(
                         command_icon_button("settings", IconName::Settings, Command::OpenSettings, t)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.open_modal(ModalKind::Settings, window, cx);
                             })),
                     )
-                    .children(self.render_update_button(t, window, cx)),
+                    .child(self.render_limits_button(t, cx))
+                    .child(self.render_update_button(t, cx))
+                    .child(div().flex_1())
+                    .children(self.render_analyze_all_inline(t, cx))
+                    .children(self.render_strip_popovers(t, window, cx)),
             )
     }
 
@@ -2164,106 +2241,143 @@ impl LocusApp {
         Some(p.fade(pill).into_any_element())
     }
 
-    fn render_update_button(
+    fn render_strip_popovers(
         &self,
         t: Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let menu = presence(
+    ) -> Vec<AnyElement> {
+        let limits = presence(
+            "limits-popover",
+            self.limits_popover_open.then_some(()),
+            window,
+            cx,
+        );
+        let update = presence(
             "update-popover",
             self.update_popover_open.then_some(()),
             window,
             cx,
         );
-        if !self.update_state.shows_sidebar_button() {
-            return None;
+        let mut overlays = Vec::new();
+        if let Some(p) = limits {
+            overlays.push(strip_popover_host(
+                p.rise(self.render_limits_popover(t, window, cx)),
+            ));
         }
-        let tip: SharedString = match &self.update_state {
-            UpdateState::Available(_) | UpdateState::Manual { .. } => "Update available".into(),
-            UpdateState::Downloading { .. } => "Downloading update".into(),
-            UpdateState::Verifying { .. } => "Verifying update".into(),
-            UpdateState::ReadyToRelaunch { .. } | UpdateState::Installing(_) => {
-                "Update ready to install".into()
-            }
-            UpdateState::Failed { .. } => "Update failed".into(),
-            UpdateState::Idle | UpdateState::Checking | UpdateState::UpToDate => return None,
-        };
+        if let Some(p) = update {
+            overlays.push(strip_popover_host(
+                p.rise(self.render_update_popover(t, cx)),
+            ));
+        }
+        overlays
+    }
 
-        let (bg, hover_bg, glyph, glyph_size, glyph_color, ring) = match &self.update_state {
-            UpdateState::Available(_) | UpdateState::Manual { .. } => (
-                t.accent_soft,
-                t.selected_fill,
-                IconName::ArrowUp,
-                14.,
-                t.accent_text,
+    fn render_limits_button(&self, t: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let open = self.limits_popover_open;
+        let status = limit_status_with_daily_cap(
+            &self.accounts,
+            self.settings.daily_cost_limit_usd,
+            &self.limits_used_today,
+            now_epoch_secs(),
+        );
+        let soft = (status.tone == LimitTone::Exhausted).then_some(t.red_soft);
+        let glyph_color = match status.tone {
+            LimitTone::Normal if open => t.text,
+            tone => tone.bar_color(t),
+        };
+        strip_button("app-limits", soft, open, t)
+            .when(!open, |el| el.tooltip(tooltip(status.tip)))
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+                this.menu_was_open = this.limits_popover_open;
+            }))
+            .on_click(cx.listener(|this, _, _, cx| {
+                if this.menu_was_open {
+                    this.close_limits_popover(cx);
+                } else {
+                    this.toggle_limits_popover(cx);
+                }
+            }))
+            .child(icon(IconName::Gauge, 15., glyph_color).mt(px(1.)))
+            .into_any_element()
+    }
+
+    fn render_update_button(&self, t: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let open = self.update_popover_open;
+        let version = updater::current_version();
+        let glyph = |name, color| icon(name, 15., color).into_any_element();
+        let quiet_color = if open { t.text } else { t.text_muted };
+        let arrow_in = |ring: Div| {
+            ring.flex()
+                .items_center()
+                .justify_center()
+                .child(icon(IconName::ArrowDown, 8.5, t.accent_text))
+                .into_any_element()
+        };
+        let (soft, glyph, tip): (Option<Hsla>, AnyElement, SharedString) = match &self.update_state
+        {
+            UpdateState::Idle if self.update_checked_ok_at.is_none() => (
                 None,
+                glyph(IconName::CircleDashed, quiet_color),
+                format!("Locus v{version} \u{2014} Not checked for updates").into(),
+            ),
+            UpdateState::Idle | UpdateState::UpToDate => (
+                None,
+                glyph(IconName::CircleCheck, quiet_color),
+                format!("Locus v{version} \u{2014} Up to date").into(),
+            ),
+            UpdateState::Checking => (
+                None,
+                spinning_ring(15., if open { t.text } else { t.text_secondary }, 1.5)
+                    .into_any_element(),
+                "Checking for updates\u{2026}".into(),
+            ),
+            UpdateState::Available(_) | UpdateState::Manual { .. } => (
+                Some(t.accent_soft),
+                glyph(IconName::CircleArrowUp, t.accent_text),
+                "Update available".into(),
             ),
             UpdateState::Downloading { .. } => (
-                gpui::transparent_black(),
-                t.hover_fill,
-                IconName::ArrowUp,
-                13.,
-                t.accent_text,
-                Some(self.update_state.download_fraction()),
+                None,
+                arrow_in(match self.update_state.download_fraction() {
+                    Some(frac) => div()
+                        .relative()
+                        .size(px(16.))
+                        .child(update_progress_ring(Some(frac), 0.0, t.accent_text, 1.5)),
+                    None => spinning_ring(16., t.accent_text, 1.5),
+                }),
+                "Downloading update".into(),
             ),
             UpdateState::Verifying { .. } => (
-                gpui::transparent_black(),
-                t.hover_fill,
-                IconName::ArrowUp,
-                13.,
-                t.accent_text,
-                Some(None),
-            ),
-            UpdateState::ReadyToRelaunch { .. } | UpdateState::Installing(_) => (
-                t.green_soft,
-                t.selected_fill,
-                IconName::RefreshCw,
-                13.,
-                t.green,
                 None,
+                arrow_in(spinning_ring(16., t.accent_text, 1.5)),
+                "Verifying update".into(),
             ),
-            UpdateState::Failed { .. } => (
-                t.amber_soft,
-                t.selected_fill,
-                IconName::ArrowUp,
-                14.,
-                t.amber,
-                None,
+            UpdateState::ReadyToRelaunch { .. } => (
+                Some(t.green_soft),
+                glyph(IconName::RotateCw, t.green),
+                "Update ready to install".into(),
             ),
-            UpdateState::Idle | UpdateState::Checking | UpdateState::UpToDate => return None,
+            UpdateState::Installing(_) => (
+                Some(t.green_soft),
+                spinning_ring(15., t.green, 1.5).into_any_element(),
+                "Restarting Locus\u{2026}".into(),
+            ),
+            UpdateState::Failed { release, .. } => (
+                Some(t.amber_soft),
+                glyph(IconName::CircleAlert, t.amber),
+                if release.is_some() {
+                    "Update failed".into()
+                } else {
+                    "Update check failed".into()
+                },
+            ),
         };
-
-        let ring_el = ring.map(|fraction| match fraction {
-            Some(frac) => update_progress_ring(Some(frac), 0.0, t.accent_text).into_any_element(),
-            None => div()
-                .absolute()
-                .inset_0()
-                .with_animation(
-                    "update-ring-spin",
-                    Animation::new(Duration::from_millis(1000)).repeat(),
-                    move |el, delta| el.child(update_progress_ring(None, delta * TAU, t.accent_text)),
-                )
-                .into_any_element(),
-        });
-
-        let btn = div()
-            .id("app-update")
-            .relative()
-            .size(px(26.))
-            .flex_shrink_0()
-            .rounded_full()
-            .bg(bg)
-            .flex()
-            .items_center()
-            .justify_center()
-            .cursor_pointer()
-            .hover(move |s| s.bg(hover_bg))
-            .when(!self.update_popover_open, |el| el.tooltip(tooltip(tip)))
+        strip_button("app-update", soft, open, t)
+            .when(!open, |el| el.tooltip(tooltip(tip)))
             .capture_any_mouse_down(cx.listener(|this, _, _, _| {
                 this.menu_was_open = this.update_popover_open;
             }))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(|this, _, _, cx| {
                 if this.menu_was_open {
                     this.close_update_popover(cx);
@@ -2271,33 +2385,14 @@ impl LocusApp {
                     this.toggle_update_popover(cx);
                 }
             }))
-            .children(ring_el)
-            .child(icon(glyph, glyph_size, glyph_color));
-
-        Some(
-            div()
-                .relative()
-                .flex_shrink_0()
-                .child(btn)
-                .children(menu.map(|p| {
-                    div().absolute().top(px(-6.)).right_0().child(
-                        deferred(
-                            anchored()
-                                .anchor(Anchor::BottomRight)
-                                .snap_to_window_with_margin(px(8.))
-                                .child(p.apply(self.render_update_popover(t, cx))),
-                        )
-                        .with_priority(2),
-                    )
-                }))
-                .into_any_element(),
-        )
+            .child(glyph)
+            .into_any_element()
     }
 
     fn render_update_popover(&self, t: Palette, cx: &mut Context<Self>) -> Div {
         let surface = popover(t)
-            .w(px(244.))
-            .p(px(12.))
+            .w(px(264.))
+            .p(px(10.))
             .flex()
             .flex_col()
             .gap(px(10.))
@@ -2313,11 +2408,108 @@ impl LocusApp {
                 .text_color(t.text)
                 .child(text)
         };
+        let message = |text: String, color: Hsla| {
+            div()
+                .text_size(px(12.))
+                .line_height(px(16.))
+                .text_color(color)
+                .child(text)
+        };
+        let actions = |primary: Stateful<Div>, release: &Release| {
+            let url = release.release_url.clone();
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .child(primary.flex_1().rounded(px(6.)))
+                .child(
+                    button("update-release-notes", "Release notes", ButtonKind::Quiet, t)
+                        .px(px(8.))
+                        .rounded(px(6.))
+                        .on_click(move |_, _, cx| cx.open_url(&url)),
+                )
+        };
+        let update_bar = |fraction: f32| {
+            div()
+                .w_full()
+                .h(px(6.))
+                .rounded_full()
+                .bg(t.selected_fill)
+                .overflow_hidden()
+                .child(
+                    div()
+                        .h_full()
+                        .rounded_full()
+                        .bg(t.accent_text)
+                        .w(gpui::relative(fraction.clamp(0.0, 1.0))),
+                )
+        };
+        let progress = |bar: Div, label: String| {
+            div().flex().flex_col().gap(px(6.)).child(bar).child(
+                div()
+                    .text_size(px(11.5))
+                    .text_color(t.text_muted)
+                    .child(label),
+            )
+        };
+        let cancel = |cx: &mut Context<Self>| {
+            button("update-cancel", "Cancel", ButtonKind::Secondary, t)
+                .w_full()
+                .rounded(px(6.))
+                .on_click(cx.listener(|this, _, _, cx| this.cancel_update_download(cx)))
+        };
 
-        let body = match &self.update_state {
+        match &self.update_state {
+            state @ (UpdateState::Idle | UpdateState::Checking | UpdateState::UpToDate) => {
+                let checking = *state == UpdateState::Checking;
+                let checked = (!checking).then_some(self.update_checked_ok_at).flatten();
+                let status = match state {
+                    UpdateState::Checking => "Checking for updates\u{2026}",
+                    UpdateState::Idle if checked.is_none() => "Not checked yet",
+                    _ => "Up to date",
+                };
+                surface
+                    .child(heading(format!("Locus {}", updater::current_version())))
+                    .child(
+                        div()
+                            .h(px(18.))
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(t.text_secondary)
+                                    .child(status),
+                            )
+                            .when_some(checked, |el, at| {
+                                el.child(
+                                    div()
+                                        .text_size(px(11.5))
+                                        .text_color(t.text_muted)
+                                        .child(format_checked_age(at, now_epoch_secs())),
+                                )
+                            }),
+                    )
+                    .child(
+                        button_enabled(
+                            "update-check",
+                            "Check for updates",
+                            ButtonKind::Secondary,
+                            !checking,
+                            t,
+                        )
+                        .w_full()
+                        .rounded(px(6.))
+                        .when(!checking, |el| {
+                            el.on_click(cx.listener(|this, _, _, cx| {
+                                this.check_for_updates(true, cx);
+                            }))
+                        }),
+                    )
+            }
             UpdateState::Available(release) => {
-                let release_url = release.release_url.clone();
-                let notes: Vec<AnyElement> = release
+                let notes: Vec<Div> = release
                     .notes
                     .iter()
                     .take(2)
@@ -2326,48 +2518,31 @@ impl LocusApp {
                             .flex()
                             .items_start()
                             .gap(px(6.))
-                            .text_size(px(12.))
-                            .line_height(px(16.))
-                            .text_color(t.text_secondary)
                             .child(div().pt(px(6.)).child(dot(4., t.text_muted)))
-                            .child(div().flex_1().min_w_0().child(line.clone()))
-                            .into_any_element()
+                            .child(message(line.clone(), t.text_secondary).flex_1().min_w_0())
                     })
                     .collect();
+                let primary = if cfg!(target_os = "macos") {
+                    button("update-download", "Download update", ButtonKind::Primary, t)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.start_update_download(cx);
+                        }))
+                } else {
+                    let url = release.release_url.clone();
+                    button(
+                        "update-download",
+                        "Open download page",
+                        ButtonKind::Primary,
+                        t,
+                    )
+                    .on_click(move |_, _, cx| cx.open_url(&url))
+                };
                 surface
-                    .child(heading(format!("Locus {}", release.version)))
+                    .child(heading(format!("Locus {} available", release.version)))
                     .when(!notes.is_empty(), |el| {
                         el.child(div().flex().flex_col().gap(px(4.)).children(notes))
                     })
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .child(
-                                button(
-                                    "update-download",
-                                    "Download update",
-                                    ButtonKind::Primary,
-                                    t,
-                                )
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.start_update_download(cx);
-                                })),
-                            )
-                            .child(
-                                button(
-                                    "update-release-notes",
-                                    "Release notes",
-                                    ButtonKind::Quiet,
-                                    t,
-                                )
-                                .px(px(8.))
-                                .on_click(cx.listener(move |_, _, _, cx| {
-                                    cx.open_url(&release_url);
-                                })),
-                            ),
-                    )
+                    .child(actions(primary, release))
             }
             UpdateState::Downloading {
                 release,
@@ -2376,83 +2551,56 @@ impl LocusApp {
                 ..
             } => {
                 let size_label = match total {
-                    Some(t_bytes) if *t_bytes > 0 => format!(
-                        "{} / {}",
+                    Some(total) if *total > 0 => format!(
+                        "{} of {}",
                         updater::format_bytes(*received),
-                        updater::format_bytes(*t_bytes)
+                        updater::format_bytes(*total)
                     ),
                     _ => updater::format_bytes(*received),
                 };
                 let bar = match self.update_state.download_fraction() {
-                    Some(frac) => progress_bar(frac, t).into_any_element(),
-                    None => progress_bar(0.35, t).opacity(0.45).into_any_element(),
+                    Some(frac) => update_bar(frac),
+                    None => update_bar(0.35).opacity(0.45),
                 };
                 surface
                     .child(heading(format!("Downloading Locus {}", release.version)))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(6.))
-                            .child(bar)
-                            .child(
-                                div()
-                                    .text_size(px(11.5))
-                                    .text_color(t.text_muted)
-                                    .child(size_label),
-                            ),
-                    )
-                    .child(
-                        div().flex().justify_end().child(
-                            button("update-cancel", "Cancel", ButtonKind::Secondary, t).on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.cancel_update_download(cx);
-                                }),
-                            ),
-                        ),
-                    )
+                    .child(progress(bar, size_label))
+                    .child(cancel(cx))
             }
-            UpdateState::Verifying { release, .. } => surface.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(
-                        ProgressCircle::new("update-verifying-spin")
-                            .loading(true)
-                            .size(px(16.))
-                            .color(t.accent_text),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.5))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(t.text)
-                            .child(format!("Verifying Locus {}\u{2026}", release.version)),
-                    ),
-            ),
+            UpdateState::Verifying { release, asset } => {
+                let file = match asset {
+                    AssetKind::Zip => &release.zip,
+                    AssetKind::Dmg => &release.dmg,
+                };
+                let label = file
+                    .as_ref()
+                    .and_then(|file| file.bytes)
+                    .map_or("Checking signature\u{2026}".into(), updater::format_bytes);
+                surface
+                    .child(heading(format!("Verifying Locus {}", release.version)))
+                    .child(progress(update_bar(1.0), label))
+                    .child(cancel(cx))
+            }
             UpdateState::ReadyToRelaunch { release, .. } => {
                 let idle = self.screening.is_idle();
                 surface
                     .child(heading(format!("Locus {} is ready", release.version)))
                     .when(!idle, |el| {
-                        el.child(
-                            div()
-                                .text_size(px(12.))
-                                .line_height(px(16.))
-                                .text_color(t.amber)
-                                .child("Finish screening before restarting."),
-                        )
+                        el.child(message(
+                            "Finish screening before restarting.".into(),
+                            t.amber,
+                        ))
                     })
                     .child(
-                        button(
+                        button_enabled(
                             "update-install",
                             "Install and restart",
                             ButtonKind::Primary,
+                            idle,
                             t,
                         )
                         .w_full()
-                        .when(!idle, |el| el.opacity(0.45).cursor_default())
+                        .rounded(px(6.))
                         .when(idle, |el| {
                             el.on_click(cx.listener(|this, _, _, cx| {
                                 this.install_staged_update(cx);
@@ -2461,42 +2609,20 @@ impl LocusApp {
                     )
             }
             UpdateState::Manual { release, .. } => {
-                let release_url = release.release_url.clone();
+                let open_label = if cfg!(target_os = "macos") {
+                    "Open installer"
+                } else {
+                    "Open download page"
+                };
                 surface
                     .child(heading(format!("Locus {} downloaded", release.version)))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .child(
-                                button(
-                                    "update-open-installer",
-                                    if cfg!(target_os = "macos") {
-                                        "Open installer"
-                                    } else {
-                                        "Open download page"
-                                    },
-                                    ButtonKind::Primary,
-                                    t,
-                                )
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.open_manual_update_installer(cx);
-                                })),
-                            )
-                            .child(
-                                button(
-                                    "update-manual-notes",
-                                    "Release notes",
-                                    ButtonKind::Quiet,
-                                    t,
-                                )
-                                .px(px(8.))
-                                .on_click(cx.listener(move |_, _, _, cx| {
-                                    cx.open_url(&release_url);
-                                })),
-                            ),
-                    )
+                    .child(actions(
+                        button("update-open-installer", open_label, ButtonKind::Primary, t)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_manual_update_installer(cx);
+                            })),
+                        release,
+                    ))
             }
             UpdateState::Installing(release) => surface.child(
                 div()
@@ -2517,62 +2643,35 @@ impl LocusApp {
                             .child(format!("Restarting into Locus {}\u{2026}", release.version)),
                     ),
             ),
-            UpdateState::Failed { release, error } => {
-                let has_release = release.is_some();
-                let notes_url = release.as_ref().map(|r| r.release_url.clone());
-                surface
-                    .child(heading("Update failed".to_string()))
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .line_height(px(16.))
-                            .text_color(t.text_secondary)
-                            .child(error.to_string()),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .child(
-                                button(
-                                    "update-retry",
-                                    "Try again",
-                                    if has_release {
-                                        ButtonKind::Primary
-                                    } else {
-                                        ButtonKind::Secondary
-                                    },
-                                    t,
-                                )
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if has_release {
-                                        this.start_update_download(cx);
-                                    } else {
-                                        this.check_for_updates(true, cx);
-                                    }
-                                })),
-                            )
-                            .when_some(notes_url, |el, url| {
-                                el.child(
-                                    button(
-                                        "update-fail-notes",
-                                        "Release notes",
-                                        ButtonKind::Quiet,
-                                        t,
-                                    )
-                                    .px(px(8.))
-                                    .on_click(cx.listener(move |_, _, _, cx| {
-                                        cx.open_url(&url);
-                                    })),
-                                )
-                            }),
-                    )
-            }
-            UpdateState::Idle | UpdateState::Checking | UpdateState::UpToDate => surface,
-        };
-
-        body
+            UpdateState::Failed {
+                release: Some(release),
+                error,
+            } => surface
+                .child(heading("Update failed".into()))
+                .child(message(error.to_string(), t.text_secondary))
+                .child(actions(
+                    button("update-retry", "Try again", ButtonKind::Primary, t).on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.start_update_download(cx);
+                        }),
+                    ),
+                    release,
+                )),
+            UpdateState::Failed {
+                release: None,
+                error,
+            } => surface
+                .child(heading("Couldn\u{2019}t check for updates".into()))
+                .child(message(error.to_string(), t.text_secondary))
+                .child(
+                    button("update-retry", "Try again", ButtonKind::Secondary, t)
+                        .w_full()
+                        .rounded(px(6.))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.check_for_updates(true, cx);
+                        })),
+                ),
+        }
     }
 
     /// True when the primary screener, or an active non-conflicting secondary screener, is
@@ -2628,14 +2727,15 @@ impl LocusApp {
         }
     }
 
-    /// "Analyze all", the API cost preview, the persistent retry bar, or the bulk bar while
-    /// papers are picked. Its height springs between them so the list above moves smoothly.
+    /// The API cost preview, the persistent retry bar, the bulk bar while papers are picked, or
+    /// the quiet local power note above the single-line bottom strip. Its height springs between
+    /// them so the list above moves smoothly. Returned with that height, which is 0 when empty.
     fn render_footer_slot(
         &self,
         t: Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> (impl IntoElement, f32) {
         let current_bulk = (self.pending_batch.is_none() && !self.selected_papers.is_empty())
             .then(|| BulkBarView {
                 count: self.selected_papers.len(),
@@ -2643,9 +2743,15 @@ impl LocusApp {
                 settled: self.all_selected(|e| e.paper.settled),
             });
         let bulk = presence("bulk-bar", current_bulk, window, cx);
-        let next = if let Some((analyze, h)) = self.render_analyze_all(t, cx) {
-            (Some(analyze), h + FOOT_GAP)
-        } else if let Some(retry) = self.render_persistent_retry(t, cx) {
+        let next = if let Some(power_text) = self.idle_power_line_text() {
+            let note_h = self.power_line_height(power_text, false);
+            (
+                Some(power_line_element(power_text, true, t).into_any_element()),
+                note_h + POWER_NOTE_GAP,
+            )
+        } else if self.analyze_all_waiting().is_none()
+            && let Some(retry) = self.render_persistent_retry(t, cx)
+        {
             (Some(retry), RETRY_BAR_H + FOOT_GAP)
         } else {
             (None, 0.0)
@@ -2662,7 +2768,7 @@ impl LocusApp {
         } else {
             next
         };
-        div()
+        let slot = div()
             .flex_shrink_0()
             .flex()
             .flex_col()
@@ -2670,9 +2776,10 @@ impl LocusApp {
             .children(content)
             .with_spring(
                 "footer-slot",
-                SpringAnimation::new(SpringConfig::new(480.0, 36.0, 1.0)).to(height),
+                SpringAnimation::new(footer_spring()).to(height),
                 |el, height: f32| el.h(px(height.max(0.0))),
-            )
+            );
+        (slot, height)
     }
 
     fn render_bulk_bar(
@@ -2691,7 +2798,7 @@ impl LocusApp {
         } else {
             (IconName::Check, "Settle all", "Settle all selected papers")
         };
-        let settle_btn: AnyElement = if self.drawn_sidebar_w < SETTLE_LABEL_MIN_WIDTH {
+        let settle_btn: AnyElement = if self.drawn_sidebar_w < BULK_LABEL_MIN_W {
             icon_button("bulk-settle", settle_icon, settle_tip, t)
                 .size(px(24.))
                 .on_click(cx.listener(|this, _, _, cx| this.bulk_settle_selected(cx)))
@@ -2705,14 +2812,17 @@ impl LocusApp {
                 .on_click(cx.listener(|this, _, _, cx| this.bulk_settle_selected(cx)))
                 .into_any_element()
         };
+        let count = if self.drawn_sidebar_w < BULK_COUNT_MIN_W {
+            p.value.count.to_string()
+        } else {
+            format!("{} selected", p.value.count)
+        };
         let bar = div()
             .h(px(BULK_BAR_H))
             .flex_shrink_0()
             .px(px(6.))
             .rounded(px(10.))
-            .bg(t.popover_bg)
-            .border(px(0.5))
-            .border_color(t.island_ring)
+            .bg(t.hover_fill)
             .flex()
             .items_center()
             .gap(px(2.))
@@ -2724,7 +2834,7 @@ impl LocusApp {
                     .truncate()
                     .text_size(px(12.))
                     .font_weight(FontWeight::MEDIUM)
-                    .child(format!("{} selected", p.value.count)),
+                    .child(count),
             )
             .child(
                 icon_button("bulk-analyze", IconName::RefreshCw, "Analyze selected", t)
@@ -2925,46 +3035,47 @@ impl LocusApp {
         )
     }
 
-    fn render_analyze_all(&self, t: Palette, cx: &mut Context<Self>) -> Option<(AnyElement, f32)> {
-        if self.screening.batch_status().is_some() {
+    fn analyze_all_waiting(&self) -> Option<usize> {
+        if self.screening.batch_status().is_some()
+            || self.pending_batch.is_some()
+            || !self.selected_papers.is_empty()
+        {
             return None;
         }
         let ws = self.workspace.as_ref()?;
         let waiting = ws.waiting_for_ai().len();
-        if waiting == 0 || !ws.has_approved_criteria() {
-            return None;
-        }
-        let btn = button("analyze-all", "Analyze all", ButtonKind::Secondary, t)
-            .tooltip(tooltip(format!(
-                "Screen {waiting} unscreened in the background"
-            )))
-            .on_click(cx.listener(|this, _, _, cx| this.request_analyze_all(cx)));
-        if let Some(power_text) = self.idle_power_line_text() {
-            let note_h = self.power_line_height(power_text, false);
-            let col = div()
-                .flex()
-                .flex_col()
-                .gap(px(POWER_NOTE_GAP))
-                .child(power_line_element(power_text, true, t))
-                .child(btn);
-            Some((
-                col.into_any_element(),
-                ANALYZE_ALL_H + note_h + POWER_NOTE_GAP,
-            ))
-        } else {
-            Some((btn.into_any_element(), ANALYZE_ALL_H))
-        }
+        (waiting > 0 && ws.has_approved_criteria()).then_some(waiting)
+    }
+
+    fn render_analyze_all_inline(
+        &self,
+        t: Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let waiting = self.analyze_all_waiting()?;
+        Some(
+            button("analyze-all", "Analyze all", ButtonKind::Secondary, t)
+                .h(px(26.))
+                .px(px(10.))
+                .rounded(px(7.))
+                .text_size(px(12.))
+                .tooltip(tooltip(format!(
+                    "Screen {waiting} unscreened in the background"
+                )))
+                .on_click(cx.listener(|this, _, _, cx| this.request_analyze_all(cx)))
+                .into_any_element(),
+        )
     }
 
     fn render_batch(&self, t: Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
         let batch = self.screening.batch_status()?;
         let card = div()
-            .p(px(10.))
-            .rounded(px(11.))
+            .p(px(9.))
+            .rounded(px(10.))
             .bg(t.hover_fill)
             .flex()
             .flex_col()
-            .gap(px(8.))
+            .gap(px(PREVIEW_CARD_GAP))
             .text_size(px(12.5));
         if !batch.is_active() {
             let project_failed = self.current_project_failed_screens();
@@ -2998,13 +3109,8 @@ impl LocusApp {
                         .flex()
                         .gap(px(6.))
                         .child(
-                            button(
-                                "retry-failed",
-                                format!("Retry failed ({count})"),
-                                ButtonKind::Secondary,
-                                t,
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| this.retry_failed(cx))),
+                            button("retry-failed", "Retry", ButtonKind::Secondary, t)
+                                .on_click(cx.listener(|this, _, _, cx| this.retry_failed(cx))),
                         )
                         .child(
                             button("dismiss-batch", "Dismiss", ButtonKind::Quiet, t)
@@ -3061,11 +3167,20 @@ impl LocusApp {
     }
 }
 
-fn update_progress_ring(fraction: Option<f32>, angle_offset: f32, color: Hsla) -> impl IntoElement {
+fn footer_spring() -> SpringConfig {
+    SpringConfig::new(480.0, 36.0, 1.0)
+}
+
+/// Fills its parent. `fraction` of a full ring, or an arc turned by `angle_offset`.
+fn update_progress_ring(
+    fraction: Option<f32>,
+    angle_offset: f32,
+    color: Hsla,
+    line_width: f32,
+) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |bounds, (), window, _| {
-            let line_width = 2.0_f32;
             let side = f32::from(bounds.size.width).min(f32::from(bounds.size.height));
             let radius = ((side - line_width) * 0.5).max(1.0);
             let center = point(
@@ -3149,6 +3264,62 @@ fn update_progress_ring(fraction: Option<f32>, angle_offset: f32, color: Hsla) -
     )
     .absolute()
     .inset_0()
+}
+
+/// An arc that keeps turning, `size` points across. It is still under reduced motion.
+fn spinning_ring(size: f32, color: Hsla, line_width: f32) -> Div {
+    div().relative().size(px(size)).flex_shrink_0().child(
+        div().absolute().inset_0().with_animation(
+            "update-ring-spin",
+            Animation::new(Duration::from_millis(1000)).repeat(),
+            move |el, delta| {
+                el.child(update_progress_ring(
+                    None,
+                    delta * TAU,
+                    color,
+                    line_width,
+                ))
+            },
+        ),
+    )
+}
+
+/// A button of the bottom utility strip. `soft` is the fill of one that needs attention.
+/// It stays filled with `selected_fill` while its popover is open so the trigger stays crisp in Dark Mode.
+fn strip_button(id: &'static str, soft: Option<Hsla>, open: bool, t: Palette) -> Stateful<Div> {
+    let hover = soft.map_or(t.hover_fill, |soft| soft.blend(t.hover_fill));
+    let active = soft.map_or(t.selected_fill, |soft| soft.blend(t.selected_fill));
+    div()
+        .id(id)
+        .size(px(26.))
+        .flex_shrink_0()
+        .rounded(px(7.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .when_some(soft, |el, soft| el.bg(soft))
+        .when(open, |el| el.bg(active))
+        .hover(move |s| s.bg(if open { active } else { hover }))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+}
+
+/// Anchors a footer popover flush with the sidebar's left content edge, cleanly above the strip.
+fn strip_popover_host(popover: impl IntoElement) -> AnyElement {
+    div()
+        .absolute()
+        .top(px(-8.))
+        .left_0()
+        .child(
+            deferred(
+                anchored()
+                    .anchor(Anchor::BottomLeft)
+                    .snap_to_window_with_margin(px(8.))
+                    .child(popover),
+            )
+            .with_priority(2),
+        )
+        .into_any_element()
 }
 
 type PaperAction = fn(&mut LocusApp, &str, &mut gpui::Window, &mut Context<LocusApp>);
@@ -3560,6 +3731,7 @@ fn status_fade(
 }
 
 /// The trailing slot holds actions, a pin, or a selection check.
+#[allow(clippy::too_many_arguments)]
 fn row_content(
     density: u8,
     two_lines: bool,
@@ -3716,26 +3888,56 @@ fn section_rule(shown: bool, t: Palette) -> Div {
         .flex_shrink_0()
         .pt(px(3.))
         .when(shown, |el| {
-            el.child(div().mx(px(8.)).h(px(1.)).bg(t.selected_fill))
+            el.child(div().mx(px(8.)).h(px(1.)).bg(rail_rule_color(t)))
         })
 }
 
-/// Rows dissolve into the sidebar at the foot of the list. It takes no pointer events.
+/// The one hairline color of the sidebar. A fill alone is lost on glass.
+fn rail_rule_color(t: Palette) -> Hsla {
+    if t.glass_active {
+        t.island_ring
+    } else {
+        t.selected_fill
+    }
+}
+
+/// Scrolled-past rows dissolve softly beneath the search bar in solid mode.
+/// Liquid Glass fades rows by opacity instead (see `glass_row_opacity`) so no solid band appears.
+fn list_top_fade(t: Palette, strength: f32) -> Div {
+    if t.glass_active {
+        return div();
+    }
+    let edge = t.sidebar_solid;
+    div()
+        .absolute()
+        .top_0()
+        .left(px(-10.))
+        .right(px(-10.))
+        .h(px(TOP_FADE_H))
+        .opacity(strength.clamp(0.0, 1.0))
+        .bg(linear_gradient(
+            180.,
+            linear_color_stop(edge, 0.0),
+            linear_color_stop(edge.opacity(0.0), 1.0),
+        ))
+}
+
+/// Rows dissolve into the sidebar at the foot of the list in solid mode. Takes no pointer events.
 fn list_fade(t: Palette) -> Div {
     if t.glass_active {
         return div();
     }
-    let sidebar = t.sidebar_solid;
+    let edge = t.sidebar_solid;
     div()
         .absolute()
         .bottom_0()
-        .left_0()
-        .right_0()
+        .left(px(-10.))
+        .right(px(-10.))
         .h(px(FADE_H))
         .bg(linear_gradient(
             180.,
-            linear_color_stop(sidebar.opacity(0.0), 0.0),
-            linear_color_stop(sidebar, 1.0),
+            linear_color_stop(edge.opacity(0.0), 0.0),
+            linear_color_stop(edge, 1.0),
         ))
 }
 

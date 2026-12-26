@@ -123,7 +123,7 @@ impl LocusApp {
         }
         #[cfg(test)]
         {
-            return std::env::temp_dir().join("locus-test-isolated-models");
+            std::env::temp_dir().join("locus-test-isolated-models")
         }
         #[cfg(not(test))]
         LocusStore::default_db_path()

@@ -517,11 +517,10 @@ pub fn export_covidence_note(
     let mut lines = Vec::new();
     lines.push(format!("Decision: {decision}"));
 
-    if paper.user_decision == Some(Decision::Exclude) {
-        if let Some(primary) = primary_exclusion_reason(criteria, assessments, paper) {
+    if paper.user_decision == Some(Decision::Exclude)
+        && let Some(primary) = primary_exclusion_reason(criteria, assessments, paper) {
             lines.push(format!("Primary exclusion reason: {}", primary.title));
         }
-    }
 
     if let Some(ref note) = paper.user_note {
         let trimmed = note.trim();
@@ -593,11 +592,10 @@ pub fn export_project_ris(
         if let Some(abs) = non_empty(paper.abstract_text.as_deref()) {
             lines.push(format!("AB  - {}", single_line(abs)));
         }
-        if include_notes {
-            if let Some(note) = paper_export_note(paper) {
+        if include_notes
+            && let Some(note) = paper_export_note(paper) {
                 lines.push(format!("N1  - {note}"));
             }
-        }
         lines.push("ER  - ".to_string());
         records.push(lines.join("\n"));
     }
@@ -649,11 +647,10 @@ pub fn export_project_bibtex(
         if let Some(doi) = detect_paper_doi(paper, include_notes) {
             fields.push(format!("  doi = {{{}}}", escape_latex(&doi)));
         }
-        if include_notes {
-            if let Some(note) = paper_export_note(paper) {
+        if include_notes
+            && let Some(note) = paper_export_note(paper) {
                 fields.push(format!("  note = {{{}}}", escape_latex(&note)));
             }
-        }
 
         entries.push(format!("@article{{{citekey},\n{}\n}}", fields.join(",\n")));
     }
@@ -663,7 +660,7 @@ pub fn export_project_bibtex(
     out
 }
 
-fn filter_papers<'a>(papers: &'a [Paper], filter: ExportPaperFilter) -> Vec<&'a Paper> {
+fn filter_papers(papers: &[Paper], filter: ExportPaperFilter) -> Vec<&Paper> {
     papers
         .iter()
         .filter(|p| match filter {
@@ -1471,19 +1468,19 @@ mod tests {
         };
         let runs = HashMap::from([("p2".into(), vec![run1])]);
 
-        let csv = export_decisions_csv(&[animal.clone()], &[p_pass.clone(), p_fail, p_unclear], &map, &runs, true).unwrap();
+        let csv = export_decisions_csv(std::slice::from_ref(&animal), &[p_pass.clone(), p_fail, p_unclear], &map, &runs, true).unwrap();
         let mut rdr = csv::Reader::from_reader(csv.as_bytes());
         let headers = rdr.headers().unwrap().clone();
-        assert_eq!(headers.iter().last(), Some("Animal study (Exclusion)"));
+        assert_eq!(headers.iter().next_back(), Some("Animal study (Exclusion)"));
         let rows: Vec<_> = rdr.records().map(|r| r.unwrap()).collect();
-        assert_eq!(rows[0].iter().last(), Some("Does not apply"));
-        assert_eq!(rows[1].iter().last(), Some("Applies"));
-        assert_eq!(rows[2].iter().last(), Some("Unclear"));
+        assert_eq!(rows[0].iter().next_back(), Some("Does not apply"));
+        assert_eq!(rows[1].iter().next_back(), Some("Applies"));
+        assert_eq!(rows[2].iter().next_back(), Some("Unclear"));
         assert_eq!(rows[2].get(8), Some("")); // Undecided has blank Primary Exclusion Reason
 
-        let ev = export_evidence_csv(&[animal.clone()], &[p_pass.clone()], &HashMap::new()).unwrap();
+        let ev = export_evidence_csv(std::slice::from_ref(&animal), std::slice::from_ref(&p_pass), &HashMap::new()).unwrap();
         assert_eq!(ev.lines().count(), 1);
-        let ev2 = export_evidence_csv(&[animal.clone()], &[test_paper("p2", "Mouse trial", Some(Decision::Exclude))], &runs).unwrap();
+        let ev2 = export_evidence_csv(std::slice::from_ref(&animal), &[test_paper("p2", "Mouse trial", Some(Decision::Exclude))], &runs).unwrap();
         assert!(ev2.contains("AI 1,claude,sonnet"));
         assert!(ev2.contains("Animal study,Exclusion,Applies"));
 

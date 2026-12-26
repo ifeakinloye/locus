@@ -540,6 +540,7 @@ impl PaperEntry {
     }
 
     /// What the paper's dot in the list means, in words.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn status_label(&self, criteria: &[Criterion], catalog: &ProviderModels) -> String {
         self.status_label_for(criteria, catalog, false)
     }
@@ -665,6 +666,7 @@ impl Workspace {
             && !revealed.contains(&entry.paper.id)
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn has_disagreements(&self) -> bool {
         self.has_disagreements_with_revealed(&HashSet::new())
     }

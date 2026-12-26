@@ -268,6 +268,7 @@ fn row_icon_button(
         .child(icon(icon_name, 14., t.text_secondary))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_model_row(
     app: &LocusApp,
     ui: &LocalModelsSubpageState,

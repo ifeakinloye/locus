@@ -62,11 +62,10 @@ impl LocusStore {
         if path == Path::new(":memory:") {
             return Self::open_in_memory();
         }
-        if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() {
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty() {
                 std::fs::create_dir_all(parent)?;
             }
-        }
         let existed_nonempty = path.exists()
             && std::fs::metadata(path).map(|m| m.len() > 0).unwrap_or(false);
         let conn = Connection::open(path).map_err(map_open_error)?;
@@ -1353,6 +1352,7 @@ impl LocusStore {
     // Follow-up Chat (persisted per paper)
     // -------------------------------------------------------------------------
 
+    #[allow(clippy::too_many_arguments)]
     pub fn add_chat_message(
         &self,
         paper_id: &str,
@@ -1572,11 +1572,10 @@ pub fn restore_backup(backup_path: &Path, db_path: &Path) -> Result<()> {
     run_quick_check(&check_conn)?;
     drop(check_conn);
 
-    if let Some(parent) = db_path.parent() {
-        if !parent.as_os_str().is_empty() {
+    if let Some(parent) = db_path.parent()
+        && !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent)?;
         }
-    }
     let file_name = db_path
         .file_name()
         .and_then(|n| n.to_str())
@@ -2210,6 +2209,119 @@ fn map_chat_message(row: &Row<'_>) -> rusqlite::Result<ChatMessage> {
     })
 }
 
+impl LocusStore {
+    /// Append new criteria without replacing existing IDs or cascading assessment deletions.
+    pub fn import_criteria(
+        &self,
+        project_id: &str,
+        rows: Vec<crate::transfer::SharedCriterion>,
+    ) -> Result<Vec<Criterion>> {
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let existing = tx.prepare("SELECT id, project_id, position, title, description, kind, approved, options_json FROM criteria WHERE project_id = ?1")?
+            .query_map([project_id], map_criterion)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut next = existing.iter().map(|c| c.position).max().unwrap_or(-1) + 1;
+        let mut added = Vec::new();
+        for row in rows {
+            let title = row.title.trim().to_owned();
+            let description = row.description.trim().to_owned();
+            let options = normalize_criterion_options(&row.options);
+            if title.is_empty() || (row.kind == CriterionKind::OneOf && options.is_empty()) {
+                return Err(LocusError::Invalid(
+                    "Check the criterion names and options.".into(),
+                ));
+            }
+            if existing.iter().chain(&added).any(|c| {
+                c.title.eq_ignore_ascii_case(&title)
+                    && c.description == description
+                    && c.kind == row.kind
+                    && c.options == options
+            }) {
+                continue;
+            }
+            let id = Uuid::new_v4().to_string();
+            tx.execute("INSERT INTO criteria (id, project_id, position, title, description, kind, options_json, approved)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",params![id,project_id,next,title,description,row.kind.as_str(),serde_json::to_string(&options)?,row.approved])?;
+            added.push(Criterion {
+                id,
+                project_id: project_id.into(),
+                position: next,
+                title,
+                description,
+                kind: row.kind,
+                options,
+                approved: row.approved,
+            });
+            next += 1;
+        }
+        tx.commit()?;
+        Ok(added)
+    }
+
+    pub fn import_flags(
+        &self,
+        project_id: &str,
+        set: crate::transfer::FlagSet,
+    ) -> Result<Vec<Flag>> {
+        use crate::transfer::SharedFlag;
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut taken: HashSet<_> = read_flags(&tx, project_id)?
+            .into_iter()
+            .flat_map(|f| f.terms.into_iter().chain([f.name]))
+            .map(|t| t.trim().to_lowercase())
+            .collect();
+        let mut added = vec![];
+        for (polarity, bucket) in [
+            (FlagPolarity::Positive, set.include),
+            (FlagPolarity::Negative, set.exclude),
+            (FlagPolarity::Neutral, set.neutral),
+        ] {
+            for item in bucket {
+                let (name, terms, enabled) = match item {
+                    SharedFlag::Keyword(s) => (s.clone(), vec![s], true),
+                    SharedFlag::Group {
+                        name,
+                        terms,
+                        enabled,
+                    } => (name, terms, enabled),
+                };
+                let name = name.trim().to_owned();
+                if name.is_empty() || terms.is_empty() || terms.iter().any(|s| s.trim().is_empty())
+                {
+                    return Err(LocusError::Invalid(
+                        "A flag is missing its name or keywords.".into(),
+                    ));
+                }
+                if taken.contains(&name.to_lowercase()) {
+                    continue;
+                }
+                let terms: Vec<_> = terms
+                    .iter()
+                    .map(|s| s.trim().to_owned())
+                    .filter(|s| taken.insert(s.to_lowercase()))
+                    .collect();
+                if terms.is_empty() {
+                    continue;
+                }
+                taken.insert(name.to_lowercase());
+                let flag = Flag {
+                    id: Uuid::new_v4().to_string(),
+                    project_id: project_id.into(),
+                    name,
+                    polarity,
+                    terms,
+                    enabled,
+                };
+                write_flag(&tx, &flag)?;
+                added.push(flag);
+            }
+        }
+        tx.commit()?;
+        Ok(added)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2585,7 +2697,7 @@ mod tests {
                 &criteria[0].id,
                 CriterionVerdict::NotMet,
                 "Adult cohort",
-                &[cit.clone()],
+                std::slice::from_ref(&cit),
                 true,
                 None,
             )
@@ -2616,118 +2728,5 @@ mod tests {
             resolved.decision_proposal.unwrap().status,
             ProposalStatus::Accepted
         );
-    }
-}
-
-impl LocusStore {
-    /// Append new criteria without replacing existing IDs or cascading assessment deletions.
-    pub fn import_criteria(
-        &self,
-        project_id: &str,
-        rows: Vec<crate::transfer::SharedCriterion>,
-    ) -> Result<Vec<Criterion>> {
-        let mut conn = self.lock_conn()?;
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let existing = tx.prepare("SELECT id, project_id, position, title, description, kind, approved, options_json FROM criteria WHERE project_id = ?1")?
-            .query_map([project_id], map_criterion)?.collect::<rusqlite::Result<Vec<_>>>()?;
-        let mut next = existing.iter().map(|c| c.position).max().unwrap_or(-1) + 1;
-        let mut added = Vec::new();
-        for row in rows {
-            let title = row.title.trim().to_owned();
-            let description = row.description.trim().to_owned();
-            let options = normalize_criterion_options(&row.options);
-            if title.is_empty() || (row.kind == CriterionKind::OneOf && options.is_empty()) {
-                return Err(LocusError::Invalid(
-                    "Check the criterion names and options.".into(),
-                ));
-            }
-            if existing.iter().chain(&added).any(|c| {
-                c.title.eq_ignore_ascii_case(&title)
-                    && c.description == description
-                    && c.kind == row.kind
-                    && c.options == options
-            }) {
-                continue;
-            }
-            let id = Uuid::new_v4().to_string();
-            tx.execute("INSERT INTO criteria (id, project_id, position, title, description, kind, options_json, approved)
-                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",params![id,project_id,next,title,description,row.kind.as_str(),serde_json::to_string(&options)?,row.approved])?;
-            added.push(Criterion {
-                id,
-                project_id: project_id.into(),
-                position: next,
-                title,
-                description,
-                kind: row.kind,
-                options,
-                approved: row.approved,
-            });
-            next += 1;
-        }
-        tx.commit()?;
-        Ok(added)
-    }
-
-    pub fn import_flags(
-        &self,
-        project_id: &str,
-        set: crate::transfer::FlagSet,
-    ) -> Result<Vec<Flag>> {
-        use crate::transfer::SharedFlag;
-        let mut conn = self.lock_conn()?;
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let mut taken: HashSet<_> = read_flags(&tx, project_id)?
-            .into_iter()
-            .flat_map(|f| f.terms.into_iter().chain([f.name]))
-            .map(|t| t.trim().to_lowercase())
-            .collect();
-        let mut added = vec![];
-        for (polarity, bucket) in [
-            (FlagPolarity::Positive, set.include),
-            (FlagPolarity::Negative, set.exclude),
-            (FlagPolarity::Neutral, set.neutral),
-        ] {
-            for item in bucket {
-                let (name, terms, enabled) = match item {
-                    SharedFlag::Keyword(s) => (s.clone(), vec![s], true),
-                    SharedFlag::Group {
-                        name,
-                        terms,
-                        enabled,
-                    } => (name, terms, enabled),
-                };
-                let name = name.trim().to_owned();
-                if name.is_empty() || terms.is_empty() || terms.iter().any(|s| s.trim().is_empty())
-                {
-                    return Err(LocusError::Invalid(
-                        "A flag is missing its name or keywords.".into(),
-                    ));
-                }
-                if taken.contains(&name.to_lowercase()) {
-                    continue;
-                }
-                let terms: Vec<_> = terms
-                    .iter()
-                    .map(|s| s.trim().to_owned())
-                    .filter(|s| taken.insert(s.to_lowercase()))
-                    .collect();
-                if terms.is_empty() {
-                    continue;
-                }
-                taken.insert(name.to_lowercase());
-                let flag = Flag {
-                    id: Uuid::new_v4().to_string(),
-                    project_id: project_id.into(),
-                    name,
-                    polarity,
-                    terms,
-                    enabled,
-                };
-                write_flag(&tx, &flag)?;
-                added.push(flag);
-            }
-        }
-        tx.commit()?;
-        Ok(added)
     }
 }

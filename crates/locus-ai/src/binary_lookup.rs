@@ -111,7 +111,7 @@ pub fn find_antigravity_binary() -> Option<PathBuf> {
     }
     let home = env::var_os("HOME")
         .filter(|s| !s.is_empty())
-        .or_else(|| {
+        .or({
             #[cfg(windows)]
             {
                 env::var_os("USERPROFILE").filter(|s| !s.is_empty())

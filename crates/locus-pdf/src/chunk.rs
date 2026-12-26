@@ -192,11 +192,10 @@ impl ExtractedDocument {
         }
 
         let page_idx = (chunk.page as usize).saturating_sub(1);
-        if let Some(page_text) = self.pages.get(page_idx) {
-            if let Some(matched) =
+        if let Some(page_text) = self.pages.get(page_idx)
+            && let Some(matched) =
                 page_text.locate_in_runs(trimmed_quote, chunk.run_start..chunk.run_end)
-            {
-                if !matched.rects.is_empty() {
+                && !matched.rects.is_empty() {
                     return Ok(VerifiedQuote {
                         chunk_id: chunk.id.clone(),
                         page: chunk.page,
@@ -204,8 +203,6 @@ impl ExtractedDocument {
                         rects: matched.rects,
                     });
                 }
-            }
-        }
 
         // Check if the quote exists verbatim in a different chunk so we can give an actionable retry hint.
         for other in &self.chunks {
@@ -213,8 +210,8 @@ impl ExtractedDocument {
                 continue;
             }
             let other_page_idx = (other.page as usize).saturating_sub(1);
-            if let Some(other_pt) = self.pages.get(other_page_idx) {
-                if other_pt
+            if let Some(other_pt) = self.pages.get(other_page_idx)
+                && other_pt
                     .locate_in_runs(trimmed_quote, other.run_start..other.run_end)
                     .is_some()
                 {
@@ -225,7 +222,6 @@ impl ExtractedDocument {
                         found_page: other.page,
                     });
                 }
-            }
         }
 
         Err(QuoteRejection::NotFoundInChunk {

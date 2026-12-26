@@ -219,7 +219,7 @@ impl RailSnapshot {
                 .as_ref()
                 .filter(|e| !ws.is_blinded(e, &HashSet::new()))
                 .and_then(|e| e.opening_citation())
-                .map(|c| HighlightSource::citation(c)),
+                .map(HighlightSource::citation),
             entry,
             criteria: ws.criteria.clone(),
             flags: ws.flags.clone(),

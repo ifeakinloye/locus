@@ -224,7 +224,7 @@ fn five_row_card_list_and_setup_heights_match() {
     assert!(BODY_PAD_TOP + four_slots <= SETUP_BODY_H);
 
     // Choose swaps to at most 4 rows of 36px (144px) inside the same fixed body.
-    assert!(BODY_PAD_TOP + 4.0 * OPTION_ROW_H <= SETUP_BODY_H);
+    const { assert!(BODY_PAD_TOP + 4.0 * OPTION_ROW_H <= SETUP_BODY_H) };
 }
 
 #[test]
@@ -327,16 +327,17 @@ fn builtin_status_labels_are_static_and_never_contain_percentages() {
 
 #[test]
 fn privacy_line_covers_both_local_first_and_cloud_first_pairs() {
-    let connected_or = || {
-        let mut accounts = Accounts::default();
-        accounts.openrouter_key = Some(true);
-        accounts
+    let connected_or = || Accounts {
+        openrouter_key: Some(true),
+        ..Accounts::default()
     };
 
     // Local only -> never leave this Mac.
-    let mut settings = AppSettings::default();
-    settings.primary_provider = "local".into();
-    settings.secondary_provider = None;
+    let mut settings = AppSettings {
+        primary_provider: "local".into(),
+        secondary_provider: None,
+        ..AppSettings::default()
+    };
     let empty_accounts = Accounts::default();
     assert_eq!(
         privacy_line(cloud_screener_name(&settings, &empty_accounts)),

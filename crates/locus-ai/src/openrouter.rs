@@ -92,11 +92,10 @@ impl OpenRouterClient {
     }
 
     fn resolve_api_key(&self) -> Result<String, AiError> {
-        if let Some(ref k) = self.api_key_override {
-            if !k.trim().is_empty() {
+        if let Some(ref k) = self.api_key_override
+            && !k.trim().is_empty() {
                 return Ok(k.trim().to_string());
             }
-        }
         OpenRouterKeyStore::load_api_key()?.ok_or_else(|| {
             AiError::AuthRequired(
                 "OpenRouter".into(),
@@ -175,15 +174,14 @@ impl OpenRouterClient {
                 read_json(resp).await?
             };
 
-            if let Some(content) = reply.message.get("content").and_then(Value::as_str) {
-                if !content.trim().is_empty() {
+            if let Some(content) = reply.message.get("content").and_then(Value::as_str)
+                && !content.trim().is_empty() {
                     let delta = format!("{separator}{content}");
                     out.text.push_str(&delta);
                     if !stream {
                         emit(events, StreamEvent::TextDelta { text: delta });
                     }
                 }
-            }
             out.usage.input_tokens += reply.usage["prompt_tokens"].as_u64().unwrap_or(0);
             out.usage.output_tokens += reply.usage["completion_tokens"].as_u64().unwrap_or(0);
             out.usage.cost_usd += reply.usage["cost"].as_f64().unwrap_or(0.0);

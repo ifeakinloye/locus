@@ -17,7 +17,8 @@ use gpui::{
 use gpui_component::input::{self, InputEvent, InputState};
 use locus_core::{
     AppSettings, Criterion, Decision, DualViewLens, LocusStore, Project, RemovedPaperBackup,
-    ReviewerDecision, ScreenerSlot, ThemePreference, VerifiedCitation, is_criterion_stale,
+    ReviewerDecision, ScreenerSlot, ThemePreference, UsageTotals, VerifiedCitation,
+    is_criterion_stale,
 };
 use locus_pdf::{NormPoint, NormRect, SearchHit, Selection};
 
@@ -30,6 +31,7 @@ use crate::note::NoteEditor;
 use crate::onboarding::{ONBOARDING_DONE_PREF, OnboardingState};
 use crate::page_cache::PageCache;
 use crate::project_drag::ProjectDrag;
+use crate::provider_limits::now_epoch_secs;
 use crate::session::{DbRecoveryInfo, Session, now_ms};
 use crate::sidebar::{ListMenu, ListRow, PaperMenu, PinMotion, SETTLED_PAGE};
 use crate::swipe::{AdjacentProjectPeek, SwipeGesture};
@@ -209,6 +211,8 @@ const MAX_ZOOM_PCT: u32 = 200;
 pub const ZOOM_STEP: i32 = 15;
 const SIDEBAR_HIDDEN: &str = "sidebar_hidden";
 const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+/// The least time a check the reviewer asked for shows as running.
+const MANUAL_CHECK_MIN: Duration = Duration::from_millis(500);
 /// How long a decided row shows what was recorded, then how long it takes to leave.
 const FLASH_FILL: Duration = Duration::from_millis(380);
 const FLASH_EXIT: Duration = Duration::from_millis(240);
@@ -541,6 +545,11 @@ pub struct LocusApp {
     pub last_secondary: Option<(locus_ai::ProviderKind, Option<String>)>,
     pub update_state: UpdateState,
     pub update_popover_open: bool,
+    /// Epoch seconds of the last check that got an answer.
+    pub update_checked_ok_at: Option<i64>,
+    pub limits_popover_open: bool,
+    /// Today's usage as of the last time the Limits popover opened or refreshed.
+    pub limits_used_today: UsageTotals,
     update_check_generation: u64,
     update_download_task: Option<Task<()>>,
     update_checked_at: Option<Instant>,
@@ -791,21 +800,16 @@ impl LocusApp {
                         this.refresh_provider_auth(cx);
                         this.refresh_local_server(cx);
                     }
+                    this.refresh_limits_usage();
                     let check_due = this
                         .update_checked_at
                         .is_none_or(|t| t.elapsed() >= UPDATE_CHECK_INTERVAL);
-                    let check_idle = matches!(
-                        this.update_state,
-                        UpdateState::Idle
-                            | UpdateState::UpToDate
-                            | UpdateState::Failed { release: None, .. }
-                    );
                     if this.settings.auto_check_updates
                         && !this.scripted_chat
                         && !this.bench.enabled
                         && updater::simulated_update_state().is_none()
                         && check_due
-                        && check_idle
+                        && this.update_state.can_check()
                     {
                         this.check_for_updates(false, cx);
                     }
@@ -892,6 +896,9 @@ impl LocusApp {
             last_secondary: None,
             update_state: UpdateState::Idle,
             update_popover_open: false,
+            update_checked_ok_at: None,
+            limits_popover_open: false,
+            limits_used_today: UsageTotals::default(),
             update_check_generation: 0,
             update_download_task: None,
             update_checked_at: None,
@@ -1015,6 +1022,8 @@ impl LocusApp {
         app.load_ignored_folder_items();
         app.load_failed_screens();
         app.refresh_builtin_models(cx);
+        app.hydrate_claude_quota();
+        app.refresh_limits_usage();
         app.sweep_pdf_trash_on_launch();
         if let crate::cli::WorkspaceSource::Database(ref db_path) = config.source
             && !config.bench
@@ -1064,10 +1073,19 @@ impl LocusApp {
             }
         }
         if let Some(sim) = updater::simulated_update_state() {
+            if sim == UpdateState::UpToDate {
+                app.update_checked_ok_at = Some(now_epoch_secs() - 180);
+            }
             app.update_state = sim;
         } else if app.settings.auto_check_updates && !app.scripted_chat && !app.bench.enabled {
             app.check_for_updates(false, cx);
         }
+        #[cfg(debug_assertions)]
+        crate::provider_limits::apply_simulated_limits(
+            &mut app.accounts,
+            &mut app.settings,
+            &mut app.limits_used_today,
+        );
         app
     }
 
@@ -1456,8 +1474,29 @@ impl LocusApp {
 
     fn scroll_list_to(&self, idx: usize) {
         let rows = self.list_rows();
-        if let Some(row) = rows.iter().position(|r| *r == ListRow::Paper(idx)) {
-            self.list_state.scroll_to_reveal_item(row);
+        let Some(row) = rows.iter().position(|r| *r == ListRow::Paper(idx)) else {
+            return;
+        };
+        let top_pad = px(crate::sidebar::TOP_FADE_H);
+        let bottom_pad = px(crate::sidebar::FADE_H);
+        let vp = self.list_state.viewport_bounds();
+        if vp.size.height > px(0.)
+            && let Some(item) = self.list_state.bounds_for_item(row)
+        {
+            if item.top() < vp.top() + top_pad {
+                self.list_state.scroll_by(item.top() - (vp.top() + top_pad));
+            } else if item.bottom() > vp.bottom() - bottom_pad {
+                self.list_state
+                    .scroll_by(item.bottom() - (vp.bottom() - bottom_pad));
+            }
+            return;
+        }
+        let before_top = self.list_state.logical_scroll_top().item_ix;
+        self.list_state.scroll_to_reveal_item(row);
+        if row <= before_top && row > 0 {
+            self.list_state.scroll_by(-top_pad);
+        } else if row > before_top {
+            self.list_state.scroll_by(bottom_pad);
         }
     }
 
@@ -2459,10 +2498,7 @@ impl LocusApp {
 
     pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
         self.sidebar_hidden = !self.sidebar_hidden;
-        self.project_menu_open = false;
-        self.update_popover_open = false;
-        self.list_menu = None;
-        self.paper_menu = None;
+        self.dismiss_rail_menus();
         self.paper_drag = None;
         let value = if self.sidebar_hidden { "yes" } else { "no" };
         let result = self.store.set_pref(SIDEBAR_HIDDEN, value);
@@ -3301,8 +3337,9 @@ impl LocusApp {
             self.reason_menu_open = false;
         } else if self.model_menu.is_some() {
             self.model_menu = None;
-        } else if self.update_popover_open {
+        } else if self.update_popover_open || self.limits_popover_open {
             self.update_popover_open = false;
+            self.limits_popover_open = false;
         } else if self.find.is_some() {
             self.close_find(window, cx);
         } else if !self.selected_papers.is_empty() {
@@ -3328,13 +3365,40 @@ impl LocusApp {
         cx.notify();
     }
 
-    pub fn toggle_update_popover(&mut self, cx: &mut Context<Self>) {
-        self.update_popover_open = !self.update_popover_open;
-        if self.update_popover_open {
-            self.project_menu_open = false;
-            self.list_menu = None;
-            self.paper_menu = None;
+    /// Closes every menu and popover of the left sidebar. Call it before opening one, so that
+    /// only one is ever open.
+    pub fn dismiss_rail_menus(&mut self) {
+        self.project_menu_open = false;
+        self.list_menu = None;
+        self.paper_menu = None;
+        self.update_popover_open = false;
+        self.limits_popover_open = false;
+    }
+
+    pub fn toggle_limits_popover(&mut self, cx: &mut Context<Self>) {
+        let open = !self.limits_popover_open;
+        self.dismiss_rail_menus();
+        self.limits_popover_open = open;
+        if open {
+            self.refresh_limits_usage();
+            if self.accounts.quotas_due() {
+                self.refresh_quotas(cx);
+            }
         }
+        cx.notify();
+    }
+
+    pub fn close_limits_popover(&mut self, cx: &mut Context<Self>) {
+        if self.limits_popover_open {
+            self.limits_popover_open = false;
+            cx.notify();
+        }
+    }
+
+    pub fn toggle_update_popover(&mut self, cx: &mut Context<Self>) {
+        let open = !self.update_popover_open;
+        self.dismiss_rail_menus();
+        self.update_popover_open = open;
         cx.notify();
     }
 
@@ -3346,6 +3410,11 @@ impl LocusApp {
     }
 
     pub fn check_for_updates(&mut self, manual: bool, cx: &mut Context<Self>) {
+        if let Some(sim) = updater::simulated_update_state() {
+            self.update_state = sim;
+            cx.notify();
+            return;
+        }
         if matches!(
             self.update_state,
             UpdateState::Checking
@@ -3362,7 +3431,16 @@ impl LocusApp {
         self.update_state = UpdateState::Checking;
         cx.notify();
 
-        self.run_async(updater::check_latest_release(), cx, move |this, result, cx| {
+        let work = async move {
+            // Long enough that a check the reviewer asked for is seen to happen.
+            let seen = async {
+                if manual {
+                    tokio::time::sleep(MANUAL_CHECK_MIN).await;
+                }
+            };
+            tokio::join!(updater::check_latest_release(), seen).0
+        };
+        self.run_async(work, cx, move |this, result, cx| {
             if this.update_check_generation != generation {
                 return;
             }
@@ -3374,6 +3452,9 @@ impl LocusApp {
                     | UpdateState::Installing(_)
             ) {
                 return;
+            }
+            if result.is_ok() {
+                this.update_checked_ok_at = Some(now_epoch_secs());
             }
             this.update_state = match result {
                 Ok(Some(release)) => UpdateState::Available(release),
@@ -3595,8 +3676,9 @@ impl LocusApp {
                         if self.sidebar_hidden {
                             self.sidebar_hidden = false;
                         }
-                        self.project_menu_open = !self.project_menu_open;
-                        self.list_menu = None;
+                        let open = !self.project_menu_open;
+                        self.dismiss_rail_menus();
+                        self.project_menu_open = open;
                         cx.notify();
                     }
                 }
@@ -3868,16 +3950,21 @@ impl Render for LocusApp {
                 }
             }))
             .on_action(cx.listener(|this, _: &CheckForUpdates, window, cx| {
-                if this.onboarding.is_none() {
-                    if this.update_state.shows_sidebar_button() {
-                        this.sidebar_hidden = false;
-                        this.update_popover_open = true;
-                        cx.notify();
-                    } else {
-                        this.check_for_updates(true, cx);
-                        this.open_settings_page(SettingsPage::General, window, cx);
-                    }
+                if this.onboarding.is_some() {
+                    return;
                 }
+                if matches!(this.modal, ActiveModal::Settings(_)) || this.workspace.is_none() {
+                    // Settings shows the result here, as the sidebar is covered or absent.
+                    this.open_settings_page(SettingsPage::General, window, cx);
+                } else if matches!(this.modal, ActiveModal::None) {
+                    this.sidebar_hidden = false;
+                    this.dismiss_rail_menus();
+                    this.update_popover_open = true;
+                }
+                if this.update_state.can_check() {
+                    this.check_for_updates(true, cx);
+                }
+                cx.notify();
             }))
             .on_action(cx.listener(|this, _: &NewProject, window, cx| {
                 if this.onboarding.is_none() {

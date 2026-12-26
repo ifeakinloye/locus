@@ -846,14 +846,15 @@ pub fn generate_academic_pdf(
     journal: &str,
     pages: &[Vec<(&str, Vec<&str>)>],
 ) -> Vec<u8> {
-    let mut objects: Vec<String> = Vec::new();
     // 1: Catalog, 2: Pages, 3: F1 Times-Roman, 4: F2 Times-Bold, 5: F3 Helvetica, 6: F4 Helvetica-Bold
-    objects.push(String::new()); // placeholder for 1
-    objects.push(String::new()); // placeholder for 2
-    objects.push("<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>".into());
-    objects.push("<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold >>".into());
-    objects.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into());
-    objects.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>".into());
+    let mut objects: Vec<String> = vec![
+        String::new(), // placeholder for 1
+        String::new(), // placeholder for 2
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>".into(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold >>".into(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>".into(),
+    ];
 
     let mut page_obj_ids: Vec<usize> = Vec::new();
 

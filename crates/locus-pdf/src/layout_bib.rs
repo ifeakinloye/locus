@@ -1487,23 +1487,20 @@ fn parse_publication_date(line: &str) -> Option<String> {
     if let Some(cap) = MONTH_YEAR.captures(line) {
         let month = month_number(&cap[1])?;
         let year = &cap[3];
-        if let Some(day_m) = cap.get(2) {
-            if let Ok(day) = day_m.as_str().parse::<u8>() {
-                if (1..=31).contains(&day) {
+        if let Some(day_m) = cap.get(2)
+            && let Ok(day) = day_m.as_str().parse::<u8>()
+                && (1..=31).contains(&day) {
                     return Some(format!("{year}-{month}-{day:02}"));
                 }
-            }
-        }
         return Some(format!("{year}-{month}"));
     }
     if let Some(cap) = DAY_MONTH_YEAR.captures(line) {
         let month = month_number(&cap[2])?;
         let year = &cap[3];
-        if let Ok(day) = cap[1].parse::<u8>() {
-            if (1..=31).contains(&day) {
+        if let Ok(day) = cap[1].parse::<u8>()
+            && (1..=31).contains(&day) {
                 return Some(format!("{year}-{month}-{day:02}"));
             }
-        }
         return Some(format!("{year}-{month}"));
     }
     if let Some(cap) = OVID_YEAR.captures(line) {

@@ -312,14 +312,13 @@ fn parse_ollama_show_metadata(show: &Value) -> (u32, bool) {
     let mut context_tokens = None;
     let mut supports_vision = false;
 
-    if let Some(caps) = show.get("capabilities").and_then(Value::as_array) {
-        if caps.iter().any(|c| {
+    if let Some(caps) = show.get("capabilities").and_then(Value::as_array)
+        && caps.iter().any(|c| {
             c.as_str()
                 .is_some_and(|s| s.eq_ignore_ascii_case("vision"))
         }) {
             supports_vision = true;
         }
-    }
 
     if let Some(proj) = show.get("projector_info")
         && proj.is_object()
@@ -2757,7 +2756,7 @@ mod tests {
 
         assert_eq!(attempts.load(Ordering::SeqCst), 2);
         assert_eq!(out.usage.input_tokens, 90);
-        assert_eq!(session.recorded_assessments()[0].verified, true);
+        assert!(session.recorded_assessments()[0].verified);
 
         // Paper exceeding loaded_context_length returns PaperTooLong without truncating.
         let tiny_resolved = ResolvedLocalModel {

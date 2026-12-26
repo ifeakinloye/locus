@@ -122,6 +122,7 @@ fn available_disk_bytes_statvfs(path: &Path) -> Option<u64> {
     // SAFETY: `statvfs` returned 0, indicating `stat` is initialized.
     let stat = unsafe { stat.assume_init() };
     let avail = u64::from(stat.f_bavail);
+    #[allow(clippy::useless_conversion)]
     let block = u64::try_from(stat.f_frsize).ok()?;
     Some(avail.saturating_mul(block))
 }
@@ -208,7 +209,7 @@ fn is_on_battery_power() -> bool {
     }
     // SAFETY: `IOPSGetProvidingPowerSourceType` follows the Get rule (do not release).
     let source_type = unsafe { CFString::wrap_under_get_rule(source_type_ref) };
-    source_type.to_string() == "Battery Power"
+    source_type == "Battery Power"
 }
 
 /// Returns resident memory (`ri_resident_size`) for `pid` using `proc_pid_rusage(RUSAGE_INFO_V4)`.

@@ -198,12 +198,11 @@ impl SentenceIndex {
                 pending = Some((id, chunk_id.clone(), text.to_string()));
                 continue;
             }
-            if let Some((_, _, ref mut text)) = pending {
-                if !line.trim().is_empty() {
+            if let Some((_, _, ref mut text)) = pending
+                && !line.trim().is_empty() {
                     text.push('\n');
                     text.push_str(line);
                 }
-            }
         }
         flush(&mut pending, &mut spans, &mut fallback_texts);
 

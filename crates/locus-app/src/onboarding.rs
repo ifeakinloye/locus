@@ -462,15 +462,11 @@ fn enter(
         .w_full()
         .child(live)
         .when_some(picture, |el, picture| {
-            el.children(layers[1..].iter().enumerate().filter_map(|(i, &alpha)| {
-                (alpha > 0.0).then(|| {
-                    div()
+            el.children(layers[1..].iter().enumerate().filter(|&(_i, &alpha)| alpha > 0.0).map(|(i, &alpha)| div()
                         .absolute()
                         .inset_0()
                         .opacity(alpha)
-                        .child(blur_layer(&picture, i))
-                })
-            }))
+                        .child(blur_layer(&picture, i))))
         })
         .into_any_element()
 }
@@ -733,7 +729,7 @@ impl LocusApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.project_menu_open = false;
+        self.dismiss_rail_menus();
         self.finished_onboarding = None;
         let primary =
             parse_provider(&self.settings.primary_provider).unwrap_or(ProviderKind::Claude);
@@ -1454,6 +1450,7 @@ impl LocusApp {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn onboarding_view(
         &self,
         state: &OnboardingState,

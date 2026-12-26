@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
 // `locus-app` has no JSON dependency of its own, so this borrows the one `gpui` ships.
 use gpui::{AnyWindowHandle, AppContext, Context, Entity, SharedString, Window};
@@ -31,14 +32,15 @@ use locus_core::{
 };
 use locus_pdf::{ExtractedDocument, PdfDocument};
 use serde::{Deserialize, Serialize};
-use serde_json;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::task::AbortHandle;
 
 use crate::app::{ChatContext, LocusApp, NoticeAction};
 use crate::batch_cost::{BatchCostEstimate, ScreenerEstimateInput, estimate_batch_cost};
 use crate::pdf_loader::{OcrPages, describe_pdf_error, read_text, recognize_pages};
-use crate::provider_limits::{format_rate_limit_pause, is_rate_limit_error, now_epoch_secs};
+use crate::provider_limits::{
+    format_rate_limit_pause, is_rate_limit_error, now_epoch_secs, simulated_limits_active,
+};
 use crate::session::{
     UsageOf, billable_cost_usd, limit_reached, load_failed_screens, new_uuid, now_ms,
     save_failed_screens, usage_record,
@@ -883,6 +885,10 @@ pub struct Accounts {
     pub antigravity: Option<AntigravityAuthStatus>,
     pub local: LocalServerState,
     pub quotas: HashMap<ProviderKind, QuotaState>,
+    pub quotas_checking: bool,
+    /// Numbers each quota check, so that only the newest one writes its results.
+    pub quotas_gen: u64,
+    pub quotas_checked_at: Option<Instant>,
     pub openrouter_key: Option<bool>,
     /// The key comes from `OPENROUTER_API_KEY`, so Locus can't change or remove it.
     pub openrouter_env_managed: bool,
@@ -1808,6 +1814,9 @@ impl LocusApp {
     /// A newer check supersedes one still running, which may predate a saved or removed key.
     /// Saved primary/secondary provider and model choices are never mutated here.
     pub fn refresh_provider_auth(&mut self, cx: &mut Context<Self>) {
+        if simulated_limits_active() {
+            return;
+        }
         self.accounts.auth_gen += 1;
         let generation = self.accounts.auth_gen;
         self.accounts.checking = true;
@@ -2007,6 +2016,9 @@ impl LocusApp {
                 }
                 accounts.checking = false;
                 this.maybe_auto_adopt_provider(cx);
+                if this.limits_popover_open {
+                    this.refresh_quotas(cx);
+                }
                 cx.notify();
             },
         );
@@ -2426,6 +2438,9 @@ impl LocusApp {
                         ),
                         cx,
                     );
+                } else {
+                    // The next account must not start with this one's limits.
+                    this.clear_provider_quota_on_sign_out(kind);
                 }
                 this.refresh_provider_auth(cx);
                 this.refresh_provider_models(cx);
@@ -3387,6 +3402,7 @@ impl LocusApp {
                 };
                 let result = self.store.record_usage(&usage_record(of, output.usage));
                 self.saved(result, cx);
+                self.refresh_limits_usage();
             }
         }
 
@@ -3609,6 +3625,7 @@ impl LocusApp {
                 billing,
             };
             this.saved(this.store.record_usage(&usage_record(of, usage)), cx);
+            this.refresh_limits_usage();
             if !this
                 .workspace
                 .as_ref()
@@ -3686,6 +3703,7 @@ impl LocusApp {
         };
         let result = self.store.record_usage(&usage_record(of, usage));
         self.saved(result, cx);
+        self.refresh_limits_usage();
         for d in drafts {
             let kind = d.kind();
             let result = self.store.add_criterion_with_options(
@@ -4058,6 +4076,7 @@ impl LocusApp {
                     };
                     let result = self.store.record_usage(&usage_record(of, output.usage));
                     self.saved(result, cx);
+                    self.refresh_limits_usage();
                     if matches!(kind, ProviderKind::Codex | ProviderKind::Antigravity) {
                         self.refresh_quotas(cx);
                     }
@@ -4612,11 +4631,13 @@ pub mod tests {
 
     #[test]
     fn preferred_models_respect_availability_and_manual_choices() {
-        let mut catalog = ProviderModels::default();
-        catalog.claude = vec![
-            model("opus", &["low"], true, false),
-            model("claude-sonnet-5-6", &["medium"], false, false),
-        ];
+        let mut catalog = ProviderModels {
+            claude: vec![
+                model("opus", &["low"], true, false),
+                model("claude-sonnet-5-6", &["medium"], false, false),
+            ],
+            ..ProviderModels::default()
+        };
         let mut settings = AppSettings::default();
         assert_eq!(
             target_effort(&catalog, &primary_target(&settings, &catalog), None).as_deref(),
@@ -4751,6 +4772,7 @@ pub mod tests {
     }
 
     #[test]
+    #[allow(clippy::field_reassign_with_default)]
     fn screener_identity_follows_all_six_rules_and_tie_breaking() {
         let mut catalog = ProviderModels::default();
         catalog.claude = vec![ModelInfo {
@@ -4897,15 +4919,17 @@ pub mod tests {
 
     #[test]
     fn suggest_secondary_never_returns_a_conflict() {
-        let mut catalog = ProviderModels::default();
-        catalog.antigravity = vec![
-            model("gemini-helium", &["low", "high"], true, false),
-            model("gemini-4-neon", &["low", "high"], false, false),
-        ];
-        catalog.claude = vec![
-            model("claude-sonnet-5-6", &["medium"], true, false),
-            model("claude-opus-5-6", &["high"], false, false),
-        ];
+        let mut catalog = ProviderModels {
+            antigravity: vec![
+                model("gemini-helium", &["low", "high"], true, false),
+                model("gemini-4-neon", &["low", "high"], false, false),
+            ],
+            claude: vec![
+                model("claude-sonnet-5-6", &["medium"], true, false),
+                model("claude-opus-5-6", &["high"], false, false),
+            ],
+            ..ProviderModels::default()
+        };
         catalog.openrouter = vec![
             model(DEFAULT_OPENROUTER_MODEL, &["medium"], true, false),
             model("google/gemini-2.5-pro", &["high"], false, false),

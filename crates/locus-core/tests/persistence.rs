@@ -1624,8 +1624,7 @@ fn covidence_200_paper_round_trip_integrity() {
     // 56..=60: Unsure
     // 61..=180: Retrieved, undecided (pending)
     // 181..=200: No PDF, undecided (reports_not_retrieved)
-    for idx in 0..60 {
-        let p = &papers[idx];
+    for (idx, p) in papers.iter().enumerate().take(60) {
         let num = idx + 1;
         let is_animal = (21..=35).contains(&num);
         let a_rct = CriterionAssessment::new(
@@ -2076,7 +2075,7 @@ fn evidence_csv_emits_na_for_zero_citations_and_preserves_yes_no() {
     let criteria = store.list_criteria(&project.id).unwrap();
     let csv_out = export_evidence_csv(
         &criteria,
-        &[paper.clone()],
+        std::slice::from_ref(&paper),
         &HashMap::from([(paper.id.clone(), vec![run])]),
     )
     .unwrap();

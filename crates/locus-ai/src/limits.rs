@@ -224,11 +224,7 @@ fn is_zero_cap_credit_bucket(bucket: &Value) -> bool {
         .get("cap")
         .or_else(|| bucket.get("limit"))
         .and_then(Value::as_f64);
-    if is_credit_id && cap == Some(0.0) {
-        return true;
-    }
-
-    false
+    is_credit_id && cap == Some(0.0)
 }
 
 fn parse_codex_window(
@@ -367,8 +363,8 @@ pub fn parse_claude_rate_limit_event(frame: &Value, fetched_at: i64) -> Option<P
     let info = frame.get("rate_limit_info");
 
     // Shape 1: rate_limit_info.{rateLimitType, utilization, resetsAt}
-    if let Some(info) = info.filter(|v| v.is_object()) {
-        if let Some(util_val) = info
+    if let Some(info) = info.filter(|v| v.is_object())
+        && let Some(util_val) = info
             .get("utilization")
             .or_else(|| info.get("usedPercent"))
             .or_else(|| info.get("used_percent"))
@@ -391,7 +387,6 @@ pub fn parse_claude_rate_limit_event(frame: &Value, fetched_at: i64) -> Option<P
                 resets_at,
             });
         }
-    }
 
     // Shape 2: unifiedWindows (on frame or inside rate_limit_info).
     for container in [
@@ -493,15 +488,13 @@ fn parse_generic_window(entry: &Value, key_hint: Option<&str>) -> Option<UsageWi
         let remaining = val.as_f64().filter(|v| v.is_finite() && *v >= 0.0)?;
         let clamped = remaining.clamp(0.0, 1.0);
         ((1.0 - clamped) * 100.0) as f32
-    } else if let Some(val) = entry
+    } else {
+        let val = entry
         .get("remainingPercent")
-        .or_else(|| entry.get("remaining_percent"))
-    {
+        .or_else(|| entry.get("remaining_percent"))?;
         let remaining = val.as_f64().filter(|v| v.is_finite() && *v >= 0.0)?;
         let clamped = remaining.clamp(0.0, 100.0);
         (100.0 - clamped) as f32
-    } else {
-        return None;
     };
 
     let label = key_hint

@@ -798,10 +798,12 @@ impl PageText {
         }
         if right_run > left_run + 1 {
             // Check if any intervening run is whitespace.
-            for ri in (left_run + 1)..right_run {
-                if self.runs[ri].text.chars().all(char::is_whitespace) {
-                    return true;
-                }
+            let between = &self.runs[left_run + 1..right_run];
+            if between
+                .iter()
+                .any(|run| run.text.chars().all(char::is_whitespace))
+            {
+                return true;
             }
         }
         let a = &self.runs[left_run];

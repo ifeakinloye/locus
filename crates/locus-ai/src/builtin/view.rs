@@ -95,44 +95,44 @@ impl BuiltInBlurSpec {
                 has_alternatives,
                 ..
             } => Self::Offer {
-                model: *model,
+                model,
                 has_alternatives: *has_alternatives,
             },
-            BuiltInCardView::LowDisk { model, .. } => Self::LowDisk { model: *model },
+            BuiltInCardView::LowDisk { model, .. } => Self::LowDisk { model },
             BuiltInCardView::Choose { rows } => Self::Choose {
                 row_count: rows.len().min(u8::MAX as usize) as u8,
             },
-            BuiltInCardView::Terms { model } => Self::Terms { model: *model },
+            BuiltInCardView::Terms { model } => Self::Terms { model },
             BuiltInCardView::Downloading {
                 model, done, total, ..
             } => Self::Downloading {
-                model: *model,
+                model,
                 percent_step: percent_step(*done, *total),
             },
-            BuiltInCardView::Verifying { model } => Self::Verifying { model: *model },
+            BuiltInCardView::Verifying { model } => Self::Verifying { model },
             BuiltInCardView::Paused {
                 model,
                 done,
                 total,
                 confirming_discard,
             } => Self::Paused {
-                model: *model,
+                model,
                 percent_step: percent_step(*done, *total),
                 confirming_discard: *confirming_discard,
             },
             BuiltInCardView::DownloadFailed { model, .. } => {
-                Self::DownloadFailed { model: *model }
+                Self::DownloadFailed { model }
             }
             BuiltInCardView::Ready {
                 model,
                 memory,
                 on_battery,
             } => Self::Ready {
-                model: *model,
+                model,
                 loaded: matches!(memory, MemoryUse::InUse { .. }),
                 on_battery: *on_battery,
             },
-            BuiltInCardView::OutOfMemory { model, .. } => Self::OutOfMemory { model: *model },
+            BuiltInCardView::OutOfMemory { model, .. } => Self::OutOfMemory { model },
             BuiltInCardView::EngineMissing => Self::EngineMissing,
         }
     }
@@ -197,7 +197,7 @@ fn find_smaller_for_oom(
             m.id != current.id
                 && m.fit_bytes < current.fit_bytes
                 && m.role != ModelRole::Medical
-                && hardware.map_or(true, |hw| fits(m, hw))
+                && hardware.is_none_or(|hw| fits(m, hw))
         })
         .min_by_key(|m| m.fit_bytes)
 }
@@ -214,7 +214,7 @@ fn find_smaller_for_disk(
                 && m.role != ModelRole::Medical
                 && m.total_bytes() < current.total_bytes()
                 && m.total_bytes().saturating_add(DISK_MARGIN_BYTES) <= free_disk_bytes
-                && hardware.map_or(true, |hw| fits(m, hw))
+                && hardware.is_none_or(|hw| fits(m, hw))
         })
         .max_by_key(|m| m.total_bytes())
 }

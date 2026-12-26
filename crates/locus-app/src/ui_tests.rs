@@ -39,6 +39,7 @@ use crate::workspace::{
 };
 
 mod files;
+mod footer;
 mod presence;
 mod providers;
 mod review;
@@ -407,7 +408,7 @@ fn write_scan_of(source: &Path, path: &Path) {
         page.width * page.height,
     )
     .into_bytes();
-    image.extend(page.rgba.chunks_exact(4).map(|pixel| pixel[0]));
+    image.extend(page.rgba.as_chunks::<4>().0.iter().map(|pixel| pixel[0]));
     image.extend(b"\nendstream");
     write_pdf(
         path,
@@ -3392,12 +3393,13 @@ impl TestApp {
         // The bar is still rising until its springs finish.
         self.finish_springs();
         let width = self.read(|a| a.drawn_sidebar_w);
-        let y = LAPTOP.1 - 64.;
+        // 9pt bottom pad + 26pt single-line strip + 8pt foot gap + 20pt half bar.
+        let y = LAPTOP.1 - 63.;
         let x = match button {
             "clear" => width - 27.,
-            "settle" => width - 72.,
-            "share" => width - 118.,
-            "pin" => width - 144.,
+            "settle" => width - 52.,
+            "share" => width - 78.,
+            "pin" => width - 104.,
             _ => panic!("no such button"),
         };
         self.click(point(px(x), px(y)), 1);
@@ -4302,9 +4304,9 @@ fn sample_update_release() -> crate::updater::Release {
 fn update_button_and_popover_follow_update_state_and_escape() {
     use crate::updater::{UpdateError, UpdateState};
     let mut app = TestApp::demo();
-    assert!(app.read(|a| !a.update_state.shows_sidebar_button() && !a.update_popover_open));
+    assert!(app.read(|a| a.update_state.can_check() && !a.update_popover_open));
 
-    for hidden in [
+    for quiet in [
         UpdateState::Checking,
         UpdateState::UpToDate,
         UpdateState::Failed {
@@ -4313,11 +4315,11 @@ fn update_button_and_popover_follow_update_state_and_escape() {
         },
     ] {
         app.with(|a, _, cx| {
-            a.update_state = hidden;
+            a.update_state = quiet;
             cx.notify();
         });
         app.settle();
-        assert!(app.read(|a| !a.update_state.shows_sidebar_button()));
+        assert!(app.read(|a| a.update_state.release().is_none()));
     }
 
     let release = sample_update_release();
@@ -4326,7 +4328,7 @@ fn update_button_and_popover_follow_update_state_and_escape() {
         a.toggle_update_popover(cx);
     });
     app.settle();
-    assert!(app.read(|a| a.update_state.shows_sidebar_button() && a.update_popover_open));
+    assert!(app.read(|a| !a.update_state.can_check() && a.update_popover_open));
 
     app.keys("escape");
     assert!(app.read(|a| !a.update_popover_open));

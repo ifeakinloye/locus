@@ -90,7 +90,7 @@ pub fn import_reviewlens_json_str(raw: &str, store: &LocusStore) -> Result<Impor
             if let Some(t) = lf.term.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                 terms.push(t.to_string());
             }
-            for s in lf.seed_terms.into_iter().chain(lf.expanded_terms.into_iter()) {
+            for s in lf.seed_terms.into_iter().chain(lf.expanded_terms) {
                 let trimmed = s.trim();
                 if !trimmed.is_empty() && !terms.iter().any(|x| x.eq_ignore_ascii_case(trimmed)) {
                     terms.push(trimmed.to_string());

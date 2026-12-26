@@ -436,7 +436,7 @@ impl LocusApp {
                 .spawn(async move {
                     let count = import_reviewlens(&store, &source)?;
                     let mut projects = store.list_projects()?;
-                    let first = projects.iter().rev().take(count).last().cloned();
+                    let first = projects.iter().rev().take(count).next_back().cloned();
                     apply_project_order(&store, &mut projects);
                     let workspace = first
                         .map(|p| Workspace::load(&store, p, None))
@@ -1396,7 +1396,7 @@ impl LocusApp {
             return;
         };
         self.commit_note(cx);
-        self.paper_menu = None;
+        self.dismiss_rail_menus();
         self.modal = ActiveModal::ConfirmRemove {
             paper_id: id.to_string(),
             title,
@@ -1409,7 +1409,7 @@ impl LocusApp {
             return;
         };
         self.commit_note(cx);
-        self.paper_menu = None;
+        self.dismiss_rail_menus();
         self.modal = ActiveModal::ConfirmReset {
             paper_id: id.to_string(),
             title,
@@ -1715,8 +1715,8 @@ impl LocusApp {
         if self.saved(result, cx).is_none() {
             return;
         }
-        if let Some(dup_id) = merge_dup_id {
-            if let Some(ws) = &mut self.workspace
+        if let Some(dup_id) = merge_dup_id
+            && let Some(ws) = &mut self.workspace
                 && let Some(pos) = ws.papers.iter().position(|e| e.paper.id == dup_id)
             {
                 let was_before_selected = pos < ws.selected;
@@ -1725,7 +1725,6 @@ impl LocusApp {
                     ws.selected = ws.selected.saturating_sub(1);
                 }
             }
-        }
         if self.ignored_folder_pdfs.remove(&target_norm) {
             self.save_ignored_folder_items(cx);
         }
@@ -1791,7 +1790,7 @@ impl LocusApp {
         cx.notify();
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[allow(dead_code)]
     pub fn delete_criterion(&mut self, id: &str, cx: &mut Context<Self>) {
         self.delete_criterion_with_reassignment(id, None, cx);
     }
@@ -2106,11 +2105,10 @@ fn add_from_folders(
             .list_flags(&project_id)
             .map(|f| !f.is_empty())
             .unwrap_or(true);
-        if !has_papers && !has_protocol && !has_criteria && !has_flags {
-            if store.delete_project(&project_id).is_ok() {
+        if !has_papers && !has_protocol && !has_criteria && !has_flags
+            && store.delete_project(&project_id).is_ok() {
                 report.removed_project_ids.push(project_id);
             }
-        }
     }
 
     let add = |project_id: &str, (path, pages): (PathBuf, u32)| {

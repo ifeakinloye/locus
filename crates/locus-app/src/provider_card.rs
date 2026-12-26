@@ -290,7 +290,7 @@ pub fn format_openrouter_credit(credit: OpenRouterCredit) -> Option<(String, boo
         OpenRouterCredit::KeyRemainingUsd(amount) => {
             Some((format!("Key remaining: ${amount:.2}"), false))
         }
-        OpenRouterCredit::Exhausted => Some(("$0 credits remaining.".into(), true)),
+        OpenRouterCredit::Exhausted => Some(("No credits left".into(), true)),
         OpenRouterCredit::Unreported => None,
     }
 }
@@ -891,13 +891,11 @@ impl LocusApp {
             provider_display_name(kind)
         };
         let back_tooltip = if show_builtin
-            && matches!(
+            && (matches!(
                 builtin_view,
                 Some(BuiltInCardView::Choose { .. } | BuiltInCardView::Terms { .. })
-            )
+            ) || self.builtin.viewing_external)
         {
-            "Back"
-        } else if kind == ProviderKind::Local && self.builtin.viewing_external {
             "Back"
         } else if kind.uses_api_key() {
             "Back to API keys"

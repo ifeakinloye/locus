@@ -1,21 +1,44 @@
-//! Provider usage-limit and local-server refresh controller and pure formatting helpers.
+//! Provider usage-limit and local-server refresh controller, pure formatting helpers, and the
+//! sidebar's Limits popover.
 
 use std::net::Ipv4Addr;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use gpui::Context;
-use locus_ai::{
-    AiError, LocalServerState, OpenRouterKeyStore, ProviderBilling, ProviderKind, ProviderQuota,
-    QuotaState, UsageWindow, WindowKind,
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Animation, AnimationExt, AnyElement, Context, Div, FontWeight, Hsla, InteractiveElement,
+    IntoElement, MouseButton, ParentElement, StatefulInteractiveElement, Styled, Window, div,
+    percentage, px,
 };
-use locus_core::{LocalEndpointConfig, LocusStore};
+use gpui_kit_assets::IconName;
+use locus_ai::{
+    AiError, LocalServerState, OpenRouterCredit, OpenRouterKeyInfo, OpenRouterKeyStore,
+    ProviderBilling, ProviderKind, ProviderQuota, QuotaState, UsageWindow, WindowKind,
+};
+#[cfg(any(debug_assertions, test))]
+use locus_core::AppSettings;
+use locus_core::{LocalEndpointConfig, LocusStore, UsageTotals};
 
-use crate::ai_bridge::provider_name;
+use crate::ai_bridge::{Accounts, provider_id, provider_name};
 use crate::app::LocusApp;
+use crate::modals::SettingsPage;
+use crate::provider_card::format_openrouter_credit;
+use crate::session::start_of_today_ms;
+use crate::theme::Palette;
+use crate::ui::{icon, limit_bar, popover, provider_icon, tooltip, tooltip_always};
 
 pub const CLAUDE_QUOTA_PREF_KEY: &str = "claude_quota_snapshot";
 pub const PACE_TOLERANCE_PERCENT: f32 = 5.0;
 pub const EMPTY_PERCENT_THRESHOLD: f32 = 0.5;
+/// At or under this much left, a window behind its pace colors the sidebar's gauge.
+const LOW_WINDOW_PERCENT: f32 = 25.0;
+/// At or under this much left, a spending limit turns amber.
+const LOW_BUDGET_PERCENT: f32 = 15.0;
+/// How long the last quota answers are good for when the Limits popover opens.
+const QUOTA_FRESH_FOR: Duration = Duration::from_secs(60);
+/// From this age, limits that are normally live say how old they are.
+const STALE_AFTER_SECS: i64 = 300;
+const RESETS_SOON: &str = "Resets soon";
 pub const DEFAULT_CUSTOM_LOCAL_URL: &str = "http://127.0.0.1:8080/v1";
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -42,7 +65,7 @@ pub fn window_kind_label(kind: WindowKind) -> &'static str {
 
 /// Title-case subscription plan labels (e.g. `"plus"` -> `"Plus"`, `"pro_plus"` -> `"Pro Plus"`).
 pub fn title_case_plan(raw: &str) -> String {
-    raw.split(|c: char| matches!(c, '_' | '-' | ' ' | '\t'))
+    raw.split(['_', '-', ' ', '\t'])
         .filter(|part| !part.is_empty())
         .map(|part| {
             let mut chars = part.chars();
@@ -108,7 +131,7 @@ pub fn format_rate_limit_pause(
                 WindowKind::Other => "rate",
             };
             let countdown = format_reset_countdown(resets_at, now_secs);
-            if countdown == "Resets soon" {
+            if countdown == RESETS_SOON {
                 return format!("Paused. {provider} {window_name} limit reached. Resets soon.");
             }
             return format!(
@@ -154,7 +177,7 @@ pub fn limit_tone(left_pct: f32, expected_left_pct: Option<f32>) -> LimitTone {
 pub fn format_reset_countdown(resets_at: i64, now_secs: i64) -> String {
     let secs = resets_at - now_secs;
     if secs <= 60 {
-        return "Resets soon".into();
+        return RESETS_SOON.into();
     }
     let mins = secs / 60;
     let hours = mins / 60;
@@ -179,15 +202,23 @@ pub fn format_reset_countdown(resets_at: i64, now_secs: i64) -> String {
 }
 
 pub fn format_snapshot_age(fetched_at: i64, now_secs: i64) -> String {
-    let secs = (now_secs - fetched_at).max(0);
+    format!("Updated {}", format_ago(fetched_at, now_secs))
+}
+
+pub fn format_checked_age(checked_at: i64, now_secs: i64) -> String {
+    format!("Checked {}", format_ago(checked_at, now_secs))
+}
+
+fn format_ago(at: i64, now_secs: i64) -> String {
+    let secs = (now_secs - at).max(0);
     if secs < 60 {
-        "Updated just now".into()
+        "just now".into()
     } else if secs < 3600 {
-        format!("Updated {}m ago", secs / 60)
+        format!("{}m ago", secs / 60)
     } else if secs < 86_400 {
-        format!("Updated {}h ago", secs / 3600)
+        format!("{}h ago", secs / 3600)
     } else {
-        format!("Updated {}d ago", secs / 86_400)
+        format!("{}d ago", secs / 86_400)
     }
 }
 
@@ -209,6 +240,10 @@ pub fn save_claude_quota_snapshot(store: &LocusStore, quota: &ProviderQuota) {
     if let Ok(json) = serde_json::to_string(quota) {
         let _ = store.set_pref(CLAUDE_QUOTA_PREF_KEY, &json);
     }
+}
+
+pub fn clear_claude_quota_snapshot(store: &LocusStore) {
+    let _ = store.set_pref(CLAUDE_QUOTA_PREF_KEY, "");
 }
 
 /// Validate a custom local server URL and restrict it strictly to loopback hosts.
@@ -278,11 +313,263 @@ pub fn parse_context_tokens(raw: &str) -> Result<Option<u32>, &'static str> {
     }
 }
 
+impl LimitTone {
+    /// The color of a limit's bar and of the sidebar's gauge.
+    pub fn bar_color(self, t: Palette) -> Hsla {
+        match self {
+            Self::Exhausted => t.red,
+            Self::PaceWarning => t.amber,
+            Self::Normal => t.text_secondary,
+        }
+    }
+
+    /// The color of the words that say how much is left.
+    pub fn text_color(self, t: Palette) -> Hsla {
+        match self {
+            Self::Normal => t.text,
+            _ => self.bar_color(t),
+        }
+    }
+}
+
+/// The providers whose plans have usage windows, in the order they are listed.
+pub const SUBSCRIPTION_PROVIDERS: [ProviderKind; 3] = [
+    ProviderKind::Codex,
+    ProviderKind::Claude,
+    ProviderKind::Antigravity,
+];
+
+/// A usage window's name in a list, e.g. "Weekly (Opus)".
+pub fn window_label(win: &UsageWindow) -> String {
+    match window_scope(win) {
+        Some(scope) if win.kind == WindowKind::Other => scope.to_string(),
+        Some(scope) => format!("{} ({scope})", window_kind_label(win.kind)),
+        None => window_kind_label(win.kind).to_string(),
+    }
+}
+
+/// A usage window's name within a sentence, e.g. "Opus weekly".
+fn window_phrase(win: &UsageWindow) -> String {
+    let kind = match win.kind {
+        WindowKind::Session => "session",
+        WindowKind::Weekly => "weekly",
+        WindowKind::Monthly => "monthly",
+        WindowKind::Other => return window_scope(win).unwrap_or("rate").to_string(),
+    };
+    match window_scope(win) {
+        Some(scope) => format!("{scope} {kind}"),
+        None => kind.to_string(),
+    }
+}
+
+fn window_scope(win: &UsageWindow) -> Option<&str> {
+    win.scope.as_deref().filter(|s| !s.trim().is_empty())
+}
+
+/// How much of a spending limit is left.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Budget {
+    pub limit: f64,
+    pub left: f64,
+    pub left_pct: f32,
+    pub tone: LimitTone,
+}
+
+impl Budget {
+    fn new(limit: f64, left: f64) -> Option<Self> {
+        if !limit.is_finite() || limit <= 0.0 || !left.is_finite() {
+            return None;
+        }
+        let left = left.clamp(0.0, limit);
+        let left_pct = (left / limit * 100.0) as f32;
+        let tone = if left <= 0.0 {
+            LimitTone::Exhausted
+        } else if left_pct <= LOW_BUDGET_PERCENT {
+            LimitTone::PaceWarning
+        } else {
+            LimitTone::Normal
+        };
+        Some(Self {
+            limit,
+            left,
+            left_pct,
+            tone,
+        })
+    }
+
+    /// The spending limit set on an OpenRouter key, if it has one.
+    pub fn of_openrouter_key(info: &OpenRouterKeyInfo) -> Option<Self> {
+        let limit = info.limit?;
+        let left = info
+            .limit_remaining
+            .unwrap_or_else(|| limit - info.usage.unwrap_or(0.0));
+        Self::new(limit, left)
+    }
+
+    fn of_day(cap: Option<f64>, used: &UsageTotals) -> Option<Self> {
+        let cap = cap?;
+        Self::new(cap, cap - used.cost_usd)
+    }
+}
+
+/// What the sidebar's gauge says: the state of the limit closest to stopping work.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LimitStatus {
+    pub tone: LimitTone,
+    pub tip: String,
+}
+
+#[cfg(test)]
+pub fn limit_status(accounts: &Accounts, now_secs: i64) -> LimitStatus {
+    limit_status_with_daily_cap(accounts, None, &UsageTotals::default(), now_secs)
+}
+
+pub fn limit_status_with_daily_cap(
+    accounts: &Accounts,
+    daily_cap_usd: Option<f64>,
+    used_today: &UsageTotals,
+    now_secs: i64,
+) -> LimitStatus {
+    // (tone, percent left, tip) of each limit worth a color.
+    let mut pressing: Vec<(LimitTone, f32, String)> = Vec::new();
+    for kind in accounts.subscription_providers() {
+        let Some(QuotaState::Ready(quota)) = accounts.quotas.get(&kind) else {
+            continue;
+        };
+        for win in active_windows(quota, now_secs) {
+            let left = remaining_percent(win.used_percent);
+            let expected = expected_remaining_percent(win.duration_secs, win.resets_at, now_secs);
+            let name = format!("{} {}", provider_name(kind), window_phrase(win));
+            match limit_tone(left, expected) {
+                LimitTone::Exhausted => {
+                    pressing.push((LimitTone::Exhausted, left, format!("{name} limit reached")));
+                }
+                LimitTone::PaceWarning if left <= LOW_WINDOW_PERCENT => pressing.push((
+                    LimitTone::PaceWarning,
+                    left,
+                    format!("{name} limit, {left:.0}% left"),
+                )),
+                LimitTone::PaceWarning | LimitTone::Normal => {}
+            }
+        }
+    }
+    if accounts.is_connected(ProviderKind::OpenRouter)
+        && let Some(info) = &accounts.openrouter_info
+    {
+        let used_up = match info.credit {
+            OpenRouterCredit::Exhausted => true,
+            OpenRouterCredit::BalanceUsd(left) | OpenRouterCredit::KeyRemainingUsd(left) => {
+                left <= 0.0
+            }
+            OpenRouterCredit::Unreported => false,
+        };
+        if used_up {
+            pressing.push((
+                LimitTone::Exhausted,
+                0.0,
+                "OpenRouter credits used up".into(),
+            ));
+        }
+        if let Some(key) = Budget::of_openrouter_key(info).filter(|b| b.tone != LimitTone::Normal) {
+            let tip = match key.tone {
+                LimitTone::Exhausted => "OpenRouter key limit reached".into(),
+                LimitTone::PaceWarning | LimitTone::Normal => {
+                    format!("OpenRouter key limit, ${:.2} left", key.left)
+                }
+            };
+            pressing.push((key.tone, key.left_pct, tip));
+        }
+    }
+    if let Some(day) = Budget::of_day(daily_cap_usd, used_today) {
+        match day.tone {
+            LimitTone::Exhausted => pressing.push((
+                LimitTone::Exhausted,
+                day.left_pct,
+                "Daily spending limit reached".into(),
+            )),
+            LimitTone::PaceWarning => pressing.push((
+                LimitTone::PaceWarning,
+                day.left_pct,
+                format!("Daily spending limit, ${:.2} left", day.left),
+            )),
+            LimitTone::Normal => {}
+        }
+    }
+    pressing
+        .into_iter()
+        .min_by(|a, b| {
+            let exhausted_first = |tone| tone != LimitTone::Exhausted;
+            exhausted_first(a.0)
+                .cmp(&exhausted_first(b.0))
+                .then(a.1.total_cmp(&b.1))
+        })
+        .map_or_else(
+            || LimitStatus {
+                tone: LimitTone::Normal,
+                tip: "Limits".into(),
+            },
+            |(tone, _, tip)| LimitStatus { tone, tip },
+        )
+}
+
+impl Accounts {
+    /// Connected providers with a plan's usage windows, not billed per call.
+    pub fn subscription_providers(&self) -> impl Iterator<Item = ProviderKind> + '_ {
+        SUBSCRIPTION_PROVIDERS.into_iter().filter(|&kind| {
+            self.is_connected(kind) && self.billing(kind) != ProviderBilling::Api
+        })
+    }
+
+    /// Whether opening the Limits popover should ask again: the last answers are over a minute
+    /// old, or a provider connected since then has none.
+    pub fn quotas_due(&self) -> bool {
+        if self.quotas_checking {
+            return false;
+        }
+        let unanswered = self
+            .subscription_providers()
+            .filter(|&kind| kind != ProviderKind::Claude)
+            .any(|kind| {
+                matches!(
+                    self.quotas.get(&kind),
+                    None | Some(QuotaState::Unchecked | QuotaState::Loading)
+                )
+            });
+        unanswered
+            || self
+                .quotas_checked_at
+                .is_none_or(|at| at.elapsed() >= QUOTA_FRESH_FOR)
+    }
+
+    /// Keep a check's answer. One that failed never replaces limits that still apply, whose age
+    /// shows that they are old.
+    pub fn settle_quota(&mut self, kind: ProviderKind, next: QuotaState, now_secs: i64) {
+        let keeps = matches!(next, QuotaState::Failed(_) | QuotaState::NotReported)
+            && matches!(
+                self.quotas.get(&kind),
+                Some(QuotaState::Ready(q)) if !active_windows(q, now_secs).is_empty()
+            );
+        if !keeps {
+            self.quotas.insert(kind, next);
+        }
+    }
+}
+
 impl LocusApp {
-    /// Refresh live subscription quotas (Codex, Antigravity), load the persisted Claude snapshot,
-    /// and update OpenRouter key usage/credits. Never polls on a timer.
-    pub fn refresh_quotas(&mut self, cx: &mut Context<Self>) {
-        // Hydrate Claude from app_prefs when no in-memory snapshot exists yet.
+    /// Clear cached and persisted quota state for a signed-out provider and invalidate any
+    /// in-flight quota checks so the old account's limits can never write back.
+    pub fn clear_provider_quota_on_sign_out(&mut self, kind: ProviderKind) {
+        self.accounts.quotas.remove(&kind);
+        if kind == ProviderKind::Claude {
+            clear_claude_quota_snapshot(&self.store);
+        }
+        self.accounts.quotas_gen += 1;
+        self.accounts.quotas_checking = false;
+        self.accounts.quotas_checked_at = None;
+    }
+
+    /// Show the last limits a Claude run reported, without starting its program.
+    pub fn hydrate_claude_quota(&mut self) {
         if !matches!(
             self.accounts.quotas.get(&ProviderKind::Claude),
             Some(QuotaState::Ready(_))
@@ -292,37 +579,50 @@ impl LocusApp {
                 .quotas
                 .insert(ProviderKind::Claude, QuotaState::Ready(snapshot));
         }
+    }
 
-        let check_codex = self.accounts.is_connected(ProviderKind::Codex)
-            && self.accounts.billing(ProviderKind::Codex) != ProviderBilling::Api;
-        let check_antigravity = self.accounts.is_connected(ProviderKind::Antigravity)
-            && self.accounts.billing(ProviderKind::Antigravity) != ProviderBilling::Api;
+    /// Read today's spending for the Limits popover, which must not query while it draws.
+    pub fn refresh_limits_usage(&mut self) {
+        if simulated_limits_active() {
+            return;
+        }
+        self.limits_used_today = self
+            .store
+            .summarize_usage(Some(start_of_today_ms()))
+            .unwrap_or_default()
+            .totals;
+    }
+
+    /// Refresh live subscription quotas (Codex, Antigravity), load the persisted Claude snapshot,
+    /// and update OpenRouter key usage/credits. Never polls on a timer. A newer check supersedes
+    /// one still running.
+    pub fn refresh_quotas(&mut self, cx: &mut Context<Self>) {
+        if simulated_limits_active() {
+            return;
+        }
+        self.hydrate_claude_quota();
+        self.accounts.quotas_gen += 1;
+        let generation = self.accounts.quotas_gen;
+
+        let checks = |kind| self.accounts.subscription_providers().any(|k| k == kind);
+        let check_codex = checks(ProviderKind::Codex);
+        let check_antigravity = checks(ProviderKind::Antigravity);
         let check_openrouter = self.accounts.is_connected(ProviderKind::OpenRouter);
 
-        if check_codex
-            && !matches!(
-                self.accounts.quotas.get(&ProviderKind::Codex),
-                Some(QuotaState::Ready(_))
-            )
-        {
-            self.accounts
-                .quotas
-                .insert(ProviderKind::Codex, QuotaState::Loading);
-        }
-        if check_antigravity
-            && !matches!(
-                self.accounts.quotas.get(&ProviderKind::Antigravity),
-                Some(QuotaState::Ready(_))
-            )
-        {
-            self.accounts
-                .quotas
-                .insert(ProviderKind::Antigravity, QuotaState::Loading);
-        }
-
-        if !check_codex && !check_antigravity && !check_openrouter {
+        // With nothing to ask, the time is not noted, so that connecting a provider asks at once.
+        self.accounts.quotas_checking = check_codex || check_antigravity || check_openrouter;
+        if !self.accounts.quotas_checking {
             cx.notify();
             return;
+        }
+        self.accounts.quotas_checked_at = Some(Instant::now());
+        for (kind, checked) in [
+            (ProviderKind::Codex, check_codex),
+            (ProviderKind::Antigravity, check_antigravity),
+        ] {
+            if checked && !matches!(self.accounts.quotas.get(&kind), Some(QuotaState::Ready(_))) {
+                self.accounts.quotas.insert(kind, QuotaState::Loading);
+            }
         }
 
         let work = async move {
@@ -354,24 +654,32 @@ impl LocusApp {
         };
 
         cx.notify();
-        self.run_async(work, cx, |this, (codex, antigravity, openrouter), cx| {
-            if let Some(state) = codex {
-                this.accounts.quotas.insert(ProviderKind::Codex, state);
+        self.run_async(work, cx, move |this, (codex, antigravity, openrouter), cx| {
+            if this.accounts.quotas_gen != generation {
+                return;
             }
-            if let Some(state) = antigravity {
-                this.accounts
-                    .quotas
-                    .insert(ProviderKind::Antigravity, state);
+            let now_secs = now_epoch_secs();
+            for (kind, state) in [
+                (ProviderKind::Codex, codex),
+                (ProviderKind::Antigravity, antigravity),
+            ] {
+                if let Some(state) = state {
+                    this.accounts.settle_quota(kind, state, now_secs);
+                }
             }
             if let Some(info) = openrouter {
                 this.accounts.openrouter_info = Some(info);
             }
+            this.accounts.quotas_checking = false;
             cx.notify();
         });
     }
 
     /// Probe the configured local endpoint and mirror discovered models into `accounts.models.local`.
     pub fn refresh_local_server(&mut self, cx: &mut Context<Self>) {
+        if simulated_limits_active() {
+            return;
+        }
         if self.settings.local_endpoint == LocalEndpointConfig::BuiltIn {
             self.refresh_builtin_models(cx);
             return;
@@ -446,6 +754,643 @@ impl LocusApp {
         }
         self.refresh_local_server(cx);
     }
+
+    // --- Limits popover ---------------------------------------------------------------------
+
+    pub fn render_limits_popover(
+        &self,
+        t: Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let accounts = &self.accounts;
+        let now_secs = now_epoch_secs();
+        let connected = accounts.connected_providers();
+        let refreshing = accounts.quotas_checking;
+
+        let mut groups: Vec<Div> = accounts
+            .subscription_providers()
+            .map(|kind| subscription_group(kind, accounts, now_secs, t))
+            .collect();
+        if accounts.is_connected(ProviderKind::OpenRouter) {
+            groups.push(openrouter_group(
+                accounts.openrouter_info.as_ref(),
+                refreshing,
+                t,
+            ));
+        }
+        let has_remote_quotas = accounts.subscription_providers().next().is_some()
+            || accounts.is_connected(ProviderKind::OpenRouter);
+        let daily_budget =
+            Budget::of_day(self.settings.daily_cost_limit_usd, &self.limits_used_today);
+        if groups.is_empty() && daily_budget.is_none() {
+            let why = if connected.is_empty() && accounts.checking {
+                "Checking accounts\u{2026}"
+            } else if connected.is_empty() {
+                "Connect a provider to see its limits."
+            } else if connected == [ProviderKind::Local] {
+                "No quota or spending limits for local models."
+            } else {
+                "No daily spending limit set."
+            };
+            groups.push(quiet_line(why, t));
+        }
+
+        let refresh_icon = icon(IconName::RefreshCw, 13., t.text_secondary);
+        let refresh = has_remote_quotas.then(|| {
+            div()
+                .id("limits-refresh")
+                .size(px(24.))
+                .mr(px(-5.))
+                .flex_shrink_0()
+                .rounded(px(6.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .map(|el| {
+                    if refreshing {
+                        el.opacity(0.45).child(refresh_icon.with_animation(
+                            "limits-refresh-spin",
+                            Animation::new(Duration::from_millis(1000)).repeat(),
+                            |icon, delta| icon.rotate(percentage(delta)),
+                        ))
+                    } else {
+                        el.cursor_pointer()
+                            .hover(move |s| s.bg(t.hover_fill))
+                            .tooltip(tooltip("Refresh limits"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.refresh_limits_usage();
+                                this.refresh_quotas(cx);
+                            }))
+                            .child(refresh_icon)
+                    }
+                })
+        });
+
+        // Keep the whole popover inside the window. 93px covers header, padding, hairline and
+        // footer row; reserve another 53px when the pinned daily spending cap sits below the body.
+        let view_h = f32::from(window.viewport_size().height);
+        let chrome_h = if daily_budget.is_some() { 146.0 } else { 93.0 };
+        let body_h = ((view_h - 96.0).clamp(180.0, 600.0) - chrome_h).max(72.0);
+        let footer_label = if connected.is_empty() && !accounts.checking {
+            "Connect a provider"
+        } else {
+            "Manage providers"
+        };
+        let has_groups = !groups.is_empty();
+
+        popover(t)
+            .w(px(300.))
+            .px(px(12.))
+            .pt(px(10.))
+            .pb(px(4.))
+            .flex()
+            .flex_col()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                this.close_limits_popover(cx);
+            }))
+            .child(
+                div()
+                    .h(px(24.))
+                    .mb(px(10.))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(t.text)
+                            .child("Limits"),
+                    )
+                    .children(refresh),
+            )
+            .when(has_groups, |el| {
+                el.child(
+                    div()
+                        .id("limits-body")
+                        .max_h(px(body_h))
+                        .overflow_y_scroll()
+                        .flex()
+                        .flex_col()
+                        .gap(px(14.))
+                        .children(groups.into_iter().map(|group| group.flex_shrink_0())),
+                )
+            })
+            .when_some(daily_budget, |el, day| {
+                el.when(has_groups, |el| {
+                    el.child(
+                        div()
+                            .h(px(1.))
+                            .flex_shrink_0()
+                            .mt(px(12.))
+                            .mb(px(10.))
+                            .bg(t.island_ring),
+                    )
+                })
+                .child(budget_row("Daily spending limit", day, t))
+            })
+            .child(
+                div()
+                    .h(px(1.))
+                    .flex_shrink_0()
+                    .mt(px(10.))
+                    .mb(px(4.))
+                    .bg(t.island_ring),
+            )
+            .child(
+                div()
+                    .id("limits-providers")
+                    .h(px(30.))
+                    .mx(px(-8.))
+                    .px(px(8.))
+                    .flex_shrink_0()
+                    .rounded(px(7.))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(t.hover_fill))
+                    .text_size(px(12.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(t.text_secondary)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_settings_page(SettingsPage::Providers, window, cx);
+                    }))
+                    .child(footer_label)
+                    .child(icon(IconName::ChevronRight, 12., t.text_muted)),
+            )
+    }
+}
+
+fn group_header(provider: &str, name: &'static str, t: Palette) -> Div {
+    div()
+        .h(px(20.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .child(provider_icon(provider, 14., t.text).flex_shrink_0())
+        .child(
+            div()
+                .flex_shrink_0()
+                .text_size(px(12.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(t.text)
+                .child(name),
+        )
+}
+
+/// The right end of a group's header.
+fn group_note(note: String, color: Hsla) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .text_right()
+        .text_size(px(11.5))
+        .text_color(color)
+        .child(note)
+}
+
+fn quiet_line(text: &'static str, t: Palette) -> Div {
+    div()
+        .text_size(px(12.))
+        .line_height(px(16.))
+        .text_color(t.text_muted)
+        .child(text)
+}
+
+/// A limit: its name, a muted detail and what is left, over a bar.
+fn limit_row(label: String, detail: Option<String>, left: (String, Hsla), bar: Div, t: Palette) -> Div {
+    div()
+        .h(px(32.))
+        .flex_shrink_0()
+        .flex()
+        .flex_col()
+        .justify_center()
+        .gap(px(4.))
+        .child(
+            div()
+                .h(px(16.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .text_size(px(12.))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(t.text_secondary)
+                        .child(label),
+                )
+                .when_some(detail, |el, detail| {
+                    el.child(
+                        div()
+                            .flex_shrink_0()
+                            .text_size(px(11.5))
+                            .text_color(t.text_muted)
+                            .child(detail),
+                    )
+                })
+                .child(div().flex_1())
+                .child(div().flex_shrink_0().text_color(left.1).child(left.0)),
+        )
+        .child(div().h(px(12.)).flex().items_center().child(bar))
+}
+
+fn budget_row(label: &str, budget: Budget, t: Palette) -> Div {
+    limit_row(
+        label.into(),
+        Some(format!("of ${:.2}", budget.limit)),
+        (
+            format!("${:.2} left", budget.left),
+            budget.tone.text_color(t),
+        ),
+        limit_bar(budget.left_pct, None, budget.tone.bar_color(t), t),
+        t,
+    )
+}
+
+fn window_row(id: (&'static str, usize), win: &UsageWindow, now_secs: i64, t: Palette) -> AnyElement {
+    let left = remaining_percent(win.used_percent);
+    let expected = expected_remaining_percent(win.duration_secs, win.resets_at, now_secs);
+    let tone = limit_tone(left, expected);
+    let resets = win.resets_at.map(|at| {
+        let countdown = format_reset_countdown(at, now_secs);
+        if countdown == RESETS_SOON {
+            countdown
+        } else {
+            format!("Resets in {countdown}")
+        }
+    });
+    limit_row(
+        window_label(win),
+        resets,
+        (format!("{left:.0}% left"), tone.text_color(t)),
+        limit_bar(left, expected, tone.bar_color(t), t),
+        t,
+    )
+    .id(id)
+    .tooltip(tooltip_always(window_tip(left, expected)))
+    .into_any_element()
+}
+
+/// The exact figures behind a window's bar and pace tick.
+pub fn window_tip(left_pct: f32, expected_left_pct: Option<f32>) -> String {
+    match expected_left_pct {
+        Some(exp) => format!("{left_pct:.0}% left (expected {exp:.0}% at this point)"),
+        None => format!("{left_pct:.0}% left"),
+    }
+}
+
+fn subscription_group(kind: ProviderKind, accounts: &Accounts, now_secs: i64, t: Palette) -> Div {
+    let is_claude = kind == ProviderKind::Claude;
+    let state = accounts.quotas.get(&kind).unwrap_or(&QuotaState::Unchecked);
+    let (plan, windows, fetched_at) = match state {
+        QuotaState::Ready(q) => (q.plan.as_deref(), active_windows(q, now_secs), q.fetched_at),
+        _ => (None, Vec::new(), now_secs),
+    };
+    // Claude is only heard from when it runs, so its age always matters.
+    let age = (!windows.is_empty() && (is_claude || now_secs - fetched_at >= STALE_AFTER_SECS))
+        .then(|| format_snapshot_age(fetched_at, now_secs));
+    let header = group_header(provider_id(kind), provider_name(kind), t)
+        .when_some(plan.filter(|p| !p.trim().is_empty()), |el, plan| {
+            el.child(
+                div()
+                    .min_w_0()
+                    .ml(px(-3.))
+                    .truncate()
+                    .text_size(px(12.))
+                    .text_color(t.text_muted)
+                    .child(title_case_plan(plan)),
+            )
+        })
+        .when_some(age, |el, age| {
+            el.child(group_note(age, t.text_muted).flex_shrink_0())
+        });
+
+    let rows: Vec<AnyElement> = if !windows.is_empty() {
+        windows
+            .into_iter()
+            .enumerate()
+            .map(|(i, win)| window_row((provider_id(kind), i), win, now_secs, t))
+            .collect()
+    } else {
+        let row = match state {
+            QuotaState::Failed(msg) => div()
+                .id(("limits-failed", kind as usize))
+                .text_size(px(12.))
+                .line_height(px(16.))
+                .text_color(t.amber)
+                .line_clamp(2)
+                .text_ellipsis()
+                .tooltip(tooltip_always(msg.clone()))
+                .child(msg.clone())
+                .into_any_element(),
+            QuotaState::Unchecked | QuotaState::Loading if !is_claude => div()
+                .h(px(32.))
+                .flex()
+                .flex_col()
+                .justify_center()
+                .gap(px(4.))
+                .child(quiet_line("Checking limits\u{2026}", t))
+                .child(limit_bar(0.0, None, t.text_secondary, t).opacity(0.45))
+                .into_any_element(),
+            _ if is_claude => quiet_line("Updates after next Claude run.", t).into_any_element(),
+            _ => quiet_line("No limits reported.", t).into_any_element(),
+        };
+        vec![row]
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .child(header)
+        .children(rows)
+}
+
+fn openrouter_group(info: Option<&OpenRouterKeyInfo>, checking: bool, t: Palette) -> Div {
+    let key = info.and_then(Budget::of_openrouter_key);
+    let credit = info
+        .map(|info| info.credit)
+        // The key's own bar already says what is left of it.
+        .filter(|credit| key.is_none() || !matches!(credit, OpenRouterCredit::KeyRemainingUsd(_)))
+        .and_then(format_openrouter_credit);
+    let spend: Vec<Div> = info
+        .map(|info| {
+            [
+                ("Today", info.usage_daily),
+                ("Week", info.usage_weekly),
+                ("Month", info.usage_monthly),
+            ]
+        })
+        .into_iter()
+        .flatten()
+        .filter_map(|(label, usd)| Some((label, usd.filter(|v| v.is_finite())?)))
+        .map(|(label, usd)| {
+            div()
+                .flex()
+                .gap(px(6.))
+                .child(div().text_color(t.text_muted).child(label))
+                .child(
+                    div()
+                        .text_color(t.text_secondary)
+                        .child(format!("${usd:.2}")),
+                )
+        })
+        .collect();
+    let empty_note = (credit.is_none() && key.is_none() && spend.is_empty()).then(|| {
+        if checking {
+            quiet_line("Checking limits\u{2026}", t)
+        } else {
+            quiet_line("No limits reported.", t)
+        }
+    });
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .child(
+            group_header("openrouter", "OpenRouter", t).when_some(credit, |el, (line, used_up)| {
+                el.child(group_note(line, if used_up { t.red } else { t.text_muted }))
+            }),
+        )
+        .when_some(key, |el, key| el.child(budget_row("Key limit", key, t)))
+        .when(!spend.is_empty(), |el| {
+            el.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_x(px(14.))
+                    .gap_y(px(4.))
+                    .text_size(px(12.))
+                    .children(spend),
+            )
+        })
+        .children(empty_note)
+}
+
+/// Whether `LOCUS_SIMULATE_LIMITS` stands in for the real accounts, which must not be asked then.
+#[cfg(debug_assertions)]
+pub fn simulated_limits_active() -> bool {
+    std::env::var_os("LOCUS_SIMULATE_LIMITS").is_some()
+}
+
+#[cfg(not(debug_assertions))]
+pub fn simulated_limits_active() -> bool {
+    false
+}
+
+/// Fill in made-up accounts for the state named by `LOCUS_SIMULATE_LIMITS`.
+#[cfg(debug_assertions)]
+pub fn apply_simulated_limits(
+    accounts: &mut Accounts,
+    settings: &mut AppSettings,
+    used_today: &mut UsageTotals,
+) -> bool {
+    std::env::var("LOCUS_SIMULATE_LIMITS")
+        .is_ok_and(|name| simulate_limits(&name, accounts, settings, used_today))
+}
+
+/// `false`, with nothing changed, for a name it doesn't know.
+#[cfg(any(debug_assertions, test))]
+fn simulate_limits(
+    name: &str,
+    accounts: &mut Accounts,
+    settings: &mut AppSettings,
+    used_today: &mut UsageTotals,
+) -> bool {
+    use crate::ai_bridge::ApiKeyAccount;
+    use locus_ai::{AntigravityAuthStatus, ClaudeAuthStatus, CodexAccountStatus, LocalServerState};
+
+    const HOUR: i64 = 3_600;
+    const DAY: i64 = 24 * HOUR;
+    let now = now_epoch_secs();
+    let window = |kind, used_percent, resets_in: i64| {
+        let duration = match kind {
+            WindowKind::Session => 5 * HOUR,
+            WindowKind::Weekly => 7 * DAY,
+            WindowKind::Monthly | WindowKind::Other => 30 * DAY,
+        };
+        UsageWindow {
+            kind,
+            scope: None,
+            used_percent,
+            duration_secs: Some(duration as u64),
+            resets_at: Some(now + resets_in),
+        }
+    };
+    let ready = |provider, plan: &str, age: i64, windows| {
+        (
+            provider,
+            QuotaState::Ready(ProviderQuota {
+                provider,
+                plan: Some(plan.into()),
+                windows,
+                fetched_at: now - age,
+            }),
+        )
+    };
+    let session = |used, resets_in| window(WindowKind::Session, used, resets_in);
+    let weekly = |used, resets_in| window(WindowKind::Weekly, used, resets_in);
+    let codex = |windows| ready(ProviderKind::Codex, "plus", 20, windows);
+    let claude = |windows| ready(ProviderKind::Claude, "max", 14 * 60, windows);
+    let antigravity = |windows| ready(ProviderKind::Antigravity, "pro", 9 * 60, windows);
+    let key_info = |remaining: f64| OpenRouterKeyInfo {
+        label: Some("Example key".into()),
+        usage: Some(20.0 - remaining),
+        limit_remaining: Some(remaining),
+        limit: Some(20.0),
+        usage_daily: Some(0.84),
+        usage_weekly: Some(4.10),
+        usage_monthly: Some(20.0 - remaining),
+        is_free_tier: false,
+        credit: OpenRouterCredit::KeyRemainingUsd(remaining),
+    };
+
+    let mut quotas: Vec<(ProviderKind, QuotaState)> = Vec::new();
+    let mut openrouter = None;
+    let mut api = false;
+    let mut local = false;
+    let mut cap = None;
+    match name.trim().to_ascii_lowercase().as_str() {
+        "populated" => {
+            quotas = vec![
+                codex(vec![
+                    session(28.0, 3 * HOUR + 600),
+                    weekly(41.0, 4 * DAY + 2 * HOUR),
+                ]),
+                claude(vec![
+                    session(12.0, 4 * HOUR + 300),
+                    weekly(35.0, 5 * DAY),
+                    UsageWindow {
+                        scope: Some("Opus".into()),
+                        ..weekly(55.0, 5 * DAY)
+                    },
+                ]),
+                antigravity(vec![session(6.0, 4 * HOUR + 1_800)]),
+            ];
+            openrouter = Some(OpenRouterKeyInfo {
+                credit: OpenRouterCredit::BalanceUsd(31.40),
+                ..key_info(12.50)
+            });
+            cap = Some(5.0);
+        }
+        "warning" => {
+            quotas = vec![
+                codex(vec![
+                    session(35.0, 3 * HOUR + 600),
+                    weekly(82.0, 3 * DAY + 4 * HOUR),
+                ]),
+                claude(vec![session(58.0, 3 * HOUR), weekly(30.0, 4 * DAY)]),
+            ];
+            openrouter = Some(key_info(2.40));
+            cap = Some(2.0);
+        }
+        "exhausted" => {
+            quotas = vec![
+                codex(vec![
+                    session(20.0, 3 * HOUR + 600),
+                    weekly(100.0, 2 * DAY + 5 * HOUR),
+                ]),
+                claude(vec![session(100.0, 45), weekly(64.0, 3 * DAY)]),
+            ];
+            openrouter = Some(OpenRouterKeyInfo {
+                credit: OpenRouterCredit::Exhausted,
+                ..key_info(0.0)
+            });
+            cap = Some(1.0);
+        }
+        "loading" => {
+            quotas = vec![
+                (ProviderKind::Codex, QuotaState::Loading),
+                (ProviderKind::Claude, QuotaState::Unchecked),
+                (ProviderKind::Antigravity, QuotaState::Loading),
+            ];
+        }
+        "failed" => {
+            quotas = vec![
+                (
+                    ProviderKind::Codex,
+                    QuotaState::Failed("Codex took too long to answer. Try again.".into()),
+                ),
+                (
+                    ProviderKind::Antigravity,
+                    QuotaState::Failed(
+                        "Antigravity could not read this account's limits because its saved \
+                         sign-in has expired. Sign in again to see them, then refresh."
+                            .into(),
+                    ),
+                ),
+            ];
+        }
+        "unreported" => {
+            quotas = vec![
+                (ProviderKind::Codex, QuotaState::NotReported),
+                (ProviderKind::Claude, QuotaState::NotReported),
+                (ProviderKind::Antigravity, QuotaState::NotReported),
+            ];
+        }
+        "openrouter" => openrouter = Some(key_info(12.50)),
+        "api" => api = true,
+        "local" => local = true,
+        "none" => {}
+        _ => return false,
+    }
+
+    let signed_in = |kind| quotas.iter().any(|(k, _)| *k == kind);
+    *accounts = Accounts {
+        claude: Some(ClaudeAuthStatus {
+            installed: true,
+            logged_in: signed_in(ProviderKind::Claude),
+            auth_method: Some("claude.ai".into()),
+            plan_tier: Some("max".into()),
+            detail: None,
+        }),
+        codex: Some(CodexAccountStatus {
+            installed: true,
+            logged_in: signed_in(ProviderKind::Codex),
+            account_type: Some("chatgpt".into()),
+            plan_type: Some("plus".into()),
+            detail: None,
+        }),
+        antigravity: Some(AntigravityAuthStatus {
+            installed: true,
+            logged_in: signed_in(ProviderKind::Antigravity),
+            binary_path: None,
+            email: None,
+            plan_tier: Some("pro".into()),
+        }),
+        local: if local {
+            LocalServerState::Ready { models: Vec::new() }
+        } else {
+            LocalServerState::NotRunning
+        },
+        openrouter_key: Some(openrouter.is_some()),
+        openrouter_info: openrouter,
+        quotas_checking: quotas
+            .iter()
+            .any(|(_, state)| *state == QuotaState::Loading),
+        quotas_checked_at: Some(Instant::now()),
+        quotas: quotas.into_iter().collect(),
+        ..Accounts::default()
+    };
+    if api {
+        let account = ApiKeyAccount {
+            saved: Some(true),
+            ..ApiKeyAccount::default()
+        };
+        accounts.api_keys.insert(ProviderKind::AnthropicApi, account);
+    }
+    settings.daily_cost_limit_usd = cap;
+    *used_today = UsageTotals {
+        call_count: 12,
+        cost_usd: 1.85,
+        ..UsageTotals::default()
+    };
+    true
 }
 
 #[cfg(test)]

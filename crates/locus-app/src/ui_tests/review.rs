@@ -997,7 +997,7 @@ fn mark_cli_ready(a: &mut LocusApp, claude: bool, codex: bool, antigravity: bool
         plan_type: Some("Plus".into()),
         detail: None,
     });
-    a.accounts.antigravity = antigravity.then(|| locus_ai::AntigravityAuthStatus {
+    a.accounts.antigravity = antigravity.then_some(locus_ai::AntigravityAuthStatus {
         installed: true,
         logged_in: true,
         binary_path: None,

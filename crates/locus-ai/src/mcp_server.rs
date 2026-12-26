@@ -129,12 +129,11 @@ pub struct RunningMcpServer {
 
 impl RunningMcpServer {
     pub fn shutdown(&self) {
-        if let Ok(mut guard) = self.shutdown_tx.lock() {
-            if let Some(tx) = guard.take() {
+        if let Ok(mut guard) = self.shutdown_tx.lock()
+            && let Some(tx) = guard.take() {
                 let _ = tx.send(());
                 return;
             }
-        }
         self.abort_handle.abort();
     }
 }
@@ -185,11 +184,9 @@ async fn mcp_delete_handler(
         .and_then(|v| v.to_str().ok())
         .map(str::trim)
         .filter(|s| !s.is_empty())
-    {
-        if let Ok(mut guard) = server.sessions.write() {
+        && let Ok(mut guard) = server.sessions.write() {
             guard.remove_if_owned(sid, &server.bearer_token);
         }
-    }
     StatusCode::NO_CONTENT.into_response()
 }
 
@@ -232,8 +229,8 @@ async fn mcp_handler(
         }
     };
 
-    if let Some(ref version) = request.jsonrpc {
-        if version != "2.0" {
+    if let Some(ref version) = request.jsonrpc
+        && version != "2.0" {
             let err_id = request.id.flatten().unwrap_or(Value::Null);
             return (
                 StatusCode::OK,
@@ -246,7 +243,6 @@ async fn mcp_handler(
             )
                 .into_response();
         }
-    }
 
     debug!(method = %request.method, "Locus MCP request");
 

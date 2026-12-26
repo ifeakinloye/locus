@@ -445,7 +445,7 @@ fn highlight((bold, italic, code): TextStyle, t: Palette) -> HighlightStyle {
     HighlightStyle {
         font_weight: bold.then_some(FontWeight::SEMIBOLD),
         font_style: italic.then_some(FontStyle::Italic),
-        background_color: code.then(|| t.selected_fill.into()),
+        background_color: code.then_some(t.selected_fill),
         ..Default::default()
     }
 }
@@ -1908,6 +1908,7 @@ impl LocusApp {
         .into_any_element()
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn render_slot_failure(
         &self,
         rail: Rail,
@@ -2313,6 +2314,7 @@ impl LocusApp {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn render_both_screener_side(
         &self,
         rail: Rail,
@@ -3367,6 +3369,7 @@ impl LocusApp {
             .into_any_element()
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn render_model_menu(
         &self,
         id: &'static str,
@@ -5954,9 +5957,13 @@ impl RenderOnce for ComposerModelMenu {
                     });
                 })
                 .child(content);
-            let (host, anchor) = match self.side {
-                MenuSide::Above => (div().top(px(-6.)).right(px(PAD - 4.)), Anchor::BottomRight),
-                MenuSide::Below => (div().top(px(30.)).right_0(), Anchor::TopRight),
+            let (host, anchor, menu) = match self.side {
+                MenuSide::Above => (
+                    div().top(px(-6.)).right(px(PAD - 4.)),
+                    Anchor::BottomRight,
+                    p.rise(menu),
+                ),
+                MenuSide::Below => (div().top(px(30.)).right_0(), Anchor::TopRight, p.apply(menu)),
             };
             host.absolute()
                 .child(
@@ -5964,7 +5971,7 @@ impl RenderOnce for ComposerModelMenu {
                         anchored()
                             .anchor(anchor)
                             .snap_to_window_with_margin(px(8.))
-                            .child(p.apply(menu)),
+                            .child(menu),
                     )
                     .with_priority(2),
                 )

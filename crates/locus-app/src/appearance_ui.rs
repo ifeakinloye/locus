@@ -1016,6 +1016,7 @@ impl FontPickerControl {
 }
 
 /// Real continuous 0..=100% slider paired with a crisp right-aligned readout and reserved reset slot.
+#[allow(clippy::too_many_arguments)]
 pub fn render_percent_slider(
     reset_id: &'static str,
     state: &Entity<SliderState>,

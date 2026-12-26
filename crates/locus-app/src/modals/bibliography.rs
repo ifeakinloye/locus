@@ -1279,7 +1279,7 @@ impl LocusApp {
     }
 
     pub fn open_format_names(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.list_menu = None;
+        self.dismiss_rail_menus();
         self.commit_note(cx);
         self.focus_handle.focus(window, cx);
         let online = self.settings.auto_format_pdfs == AutoFormatMode::Online;
@@ -1555,13 +1555,10 @@ impl LocusApp {
                 if !stopped {
                     let slots = FORMAT_CONCURRENCY.saturating_sub(workers.len());
                     let next_batch = this.update(cx, |app, cx| {
-                        let Some(progress) = app
+                        let progress = app
                             .format_progress
                             .as_mut()
-                            .filter(|p| p.generation == generation)
-                        else {
-                            return None;
-                        };
+                            .filter(|p| p.generation == generation)?;
                         let mut popped = Vec::with_capacity(slots);
                         for _ in 0..slots {
                             let Some(item) = progress.queue.pop_front() else {

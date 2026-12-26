@@ -243,7 +243,8 @@ def run_flow(flow, args, driver, ocr):
         "LANG": "en_US.UTF-8",
         "USER": "verify-locus",
     }
-    for key in ("LOCUS_IGNORE_CLIS", "LOCUS_SIMULATE_UPDATE", "LOCUS_SIMULATE_LOCAL"):
+    for key in ("LOCUS_IGNORE_CLIS", "LOCUS_SIMULATE_UPDATE", "LOCUS_SIMULATE_LOCAL",
+                "LOCUS_SIMULATE_LIMITS"):
         if key in os.environ:
             env[key] = os.environ[key]
     # `{skill}` in a flow points at this directory, for fixtures.

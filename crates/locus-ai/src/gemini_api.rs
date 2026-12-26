@@ -151,8 +151,8 @@ fn format_error_detail(value: &Value) -> String {
 }
 
 fn body_has_api_key_invalid(body: &str) -> bool {
-    if let Ok(parsed) = serde_json::from_str::<Value>(body) {
-        if parsed
+    if let Ok(parsed) = serde_json::from_str::<Value>(body)
+        && parsed
             .pointer("/error/details")
             .and_then(Value::as_array)
             .is_some_and(|details| {
@@ -163,7 +163,6 @@ fn body_has_api_key_invalid(body: &str) -> bool {
         {
             return true;
         }
-    }
     body.contains("API_KEY_INVALID")
 }
 

@@ -552,11 +552,10 @@ mod tests {
                 .unwrap()
                 .contains("spending")
         );
-        assert_eq!(
+        assert!(
             limit_reached(&store, &settings, 0, &[ProviderBilling::Subscription])
                 .unwrap()
                 .contains("token"),
-            true,
             "subscriptions skip the spend cap"
         );
         assert_eq!(

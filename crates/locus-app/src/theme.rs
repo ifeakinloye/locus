@@ -402,11 +402,11 @@ pub fn grain_texture() -> Arc<RenderImage> {
                 state ^= state << 17;
                 (state >> 32) as u8
             };
-            for px_chunk in buf.chunks_exact_mut(4) {
+            for px_chunk in buf.as_chunks_mut::<4>().0 {
                 // Triangular zero-mean noise: gentle mid-tones dominate, extreme specks are rare.
                 let n = i16::from(next_u8()) - i16::from(next_u8()); // -255..=255
                 let light = n >= 0;
-                let mag = n.unsigned_abs() as u16;
+                let mag = n.unsigned_abs();
                 // Keep per-texel straight alpha refined (0..180) so grain looks like fine paper/film.
                 let alpha = ((mag * 180) / 255) as u8;
                 let v = if light { 255u8 } else { 0u8 };

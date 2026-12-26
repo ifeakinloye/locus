@@ -138,20 +138,12 @@ pub enum UpdateState {
 }
 
 impl UpdateState {
-    pub fn shows_sidebar_button(&self) -> bool {
-        match self {
-            Self::Idle | Self::Checking | Self::UpToDate => false,
-            Self::Failed { release: None, .. } => false,
-            Self::Available(_)
-            | Self::Downloading { .. }
-            | Self::Verifying { .. }
-            | Self::ReadyToRelaunch { .. }
-            | Self::Manual { .. }
-            | Self::Installing(_)
-            | Self::Failed {
-                release: Some(_), ..
-            } => true,
-        }
+    /// Whether a new check would lose nothing: no release is known and none is being looked for.
+    pub fn can_check(&self) -> bool {
+        matches!(
+            self,
+            Self::Idle | Self::UpToDate | Self::Failed { release: None, .. }
+        )
     }
 
     pub fn release(&self) -> Option<&Release> {
@@ -196,7 +188,7 @@ pub fn format_bytes(bytes: u64) -> String {
     }
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
+#[allow(dead_code)]
 pub fn current_arch() -> &'static str {
     normalize_arch(std::env::consts::ARCH)
 }
@@ -591,12 +583,17 @@ pub async fn check_latest_release_manifest(
             if err.is_timeout() {
                 UpdateError::Network("Update check timed out.".into())
             } else {
-                UpdateError::Network(format!("Could not reach GitHub Releases: {err}."))
+                UpdateError::Network(
+                    "Couldn\u{2019}t reach the update server. Check your connection.".into(),
+                )
             }
         })?;
 
+    // A missing manifest says nothing about whether this version is the latest.
     if resp.status() == reqwest::StatusCode::NOT_FOUND {
-        return Ok(None);
+        return Err(UpdateError::Network(
+            "Update information is not available right now.".into(),
+        ));
     }
     if !resp.status().is_success() {
         return Err(UpdateError::Network(format!(
@@ -668,7 +665,7 @@ pub fn simulated_update_state() -> Option<UpdateState> {
 
 #[cfg(any(debug_assertions, test))]
 fn simulated_update_state_from(raw: &str) -> Option<UpdateState> {
-    let version = Version::new(0, 2, 0);
+    let version = Version::new(1, 1, 0);
     let release = Release {
         version: version.clone(),
         tag: format!("v{version}"),
@@ -696,6 +693,9 @@ fn simulated_update_state_from(raw: &str) -> Option<UpdateState> {
     };
 
     match raw.trim().to_ascii_lowercase().as_str() {
+        "idle" => Some(UpdateState::Idle),
+        "uptodate" => Some(UpdateState::UpToDate),
+        "checking" => Some(UpdateState::Checking),
         "available" => Some(UpdateState::Available(release)),
         "downloading" => Some(UpdateState::Downloading {
             release,
@@ -712,12 +712,23 @@ fn simulated_update_state_from(raw: &str) -> Option<UpdateState> {
             staged: PathBuf::from("/tmp/locus-update-simulated/Locus.app"),
         }),
         "manual" => Some(UpdateState::Manual {
+            dmg: PathBuf::from(format!(
+                "/tmp/locus-update-simulated/Locus-{version}-macOS-arm64.dmg"
+            )),
             release,
-            dmg: PathBuf::from("/tmp/locus-update-simulated/Locus-0.2.0-macOS-arm64.dmg"),
         }),
+        "installing" => Some(UpdateState::Installing(release)),
         "error" => Some(UpdateState::Failed {
             release: Some(release),
-            error: UpdateError::Network("Could not reach GitHub Releases.".into()),
+            error: UpdateError::Network(
+                "Couldn\u{2019}t reach the update server. Check your connection.".into(),
+            ),
+        }),
+        "check_error" => Some(UpdateState::Failed {
+            release: None,
+            error: UpdateError::Network(
+                "Couldn\u{2019}t reach the update server. Check your connection.".into(),
+            ),
         }),
         "signature_error" => Some(UpdateState::Failed {
             release: Some(release),
@@ -2022,24 +2033,24 @@ mod tests {
     }
 
     #[test]
-    fn sidebar_visibility_and_download_fraction() {
+    fn can_check_only_without_a_known_release_and_download_fraction() {
         let release = parse_github_release(&sample_release_json(), &Version::new(0, 1, 0), "arm64")
             .unwrap()
             .unwrap();
 
-        assert!(!UpdateState::Idle.shows_sidebar_button());
-        assert!(!UpdateState::Checking.shows_sidebar_button());
-        assert!(!UpdateState::UpToDate.shows_sidebar_button());
+        assert!(UpdateState::Idle.can_check());
+        assert!(UpdateState::UpToDate.can_check());
+        assert!(!UpdateState::Checking.can_check());
         assert!(
-            !UpdateState::Failed {
+            UpdateState::Failed {
                 release: None,
                 error: UpdateError::Network("offline".into()),
             }
-            .shows_sidebar_button()
+            .can_check()
         );
 
         let available = UpdateState::Available(release.clone());
-        assert!(available.shows_sidebar_button());
+        assert!(!available.can_check());
         assert_eq!(available.release(), Some(&release));
         assert_eq!(available.download_fraction(), None);
 
@@ -2049,20 +2060,40 @@ mod tests {
             total: Some(100),
             asset: AssetKind::Zip,
         };
-        assert!(dl.shows_sidebar_button());
+        assert!(!dl.can_check());
         assert_eq!(dl.download_fraction(), Some(0.25));
 
         assert!(
-            UpdateState::Failed {
+            !UpdateState::Failed {
                 release: Some(release),
                 error: UpdateError::Signature("bad sig".into()),
             }
-            .shows_sidebar_button()
+            .can_check()
         );
     }
 
     #[test]
     fn simulated_update_states_cover_all_hooks() {
+        assert_eq!(simulated_update_state_from("idle"), Some(UpdateState::Idle));
+        assert_eq!(
+            simulated_update_state_from("uptodate"),
+            Some(UpdateState::UpToDate)
+        );
+        assert_eq!(
+            simulated_update_state_from("checking"),
+            Some(UpdateState::Checking)
+        );
+        assert!(matches!(
+            simulated_update_state_from("installing"),
+            Some(UpdateState::Installing(release)) if release.version > current_version()
+        ));
+        assert!(matches!(
+            simulated_update_state_from("check_error"),
+            Some(UpdateState::Failed {
+                release: None,
+                error: UpdateError::Network(_),
+            })
+        ));
         assert!(matches!(
             simulated_update_state_from("available"),
             Some(UpdateState::Available(_))
