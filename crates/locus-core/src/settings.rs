@@ -28,6 +28,19 @@ pub enum AutoFormatMode {
     Online,
 }
 
+pub const MIN_TEXT_SCALE_PCT: u16 = 80;
+pub const MAX_TEXT_SCALE_PCT: u16 = 150;
+pub const DEFAULT_TEXT_SCALE_PCT: u16 = 100;
+pub const TEXT_SCALE_STEP_PCT: i32 = 10;
+
+pub fn sanitize_text_scale_pct(pct: u16) -> u16 {
+    if pct == 0 {
+        DEFAULT_TEXT_SCALE_PCT
+    } else {
+        pct.clamp(MIN_TEXT_SCALE_PCT, MAX_TEXT_SCALE_PCT)
+    }
+}
+
 /// Appearance preferences beyond `theme_mode`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -46,6 +59,8 @@ pub struct AppearanceSettings {
     pub font_family: Option<String>,
     /// Optional path to a user-uploaded `.ttf`/`.otf` font file copied into app support.
     pub custom_font_path: Option<String>,
+    /// UI text zoom percentage (`80..=150`, default `100`).
+    pub text_scale_pct: u16,
 }
 
 impl Default for AppearanceSettings {
@@ -58,6 +73,7 @@ impl Default for AppearanceSettings {
             grain: 0,
             font_family: None,
             custom_font_path: None,
+            text_scale_pct: DEFAULT_TEXT_SCALE_PCT,
         }
     }
 }
@@ -253,6 +269,8 @@ fn trimmed_folder(folder: Option<&str>) -> Option<String> {
 fn sanitize_loaded_settings_for(mut settings: AppSettings, builtin_supported: bool) -> AppSettings {
     settings.library_folder = trimmed_folder(settings.library_folder.as_deref());
     settings.local_idle_minutes = sanitize_local_idle_minutes(settings.local_idle_minutes);
+    settings.appearance.text_scale_pct =
+        sanitize_text_scale_pct(settings.appearance.text_scale_pct);
     if !builtin_supported && settings.local_endpoint == LocalEndpointConfig::BuiltIn {
         settings.local_endpoint = LocalEndpointConfig::Ollama;
     }
@@ -489,6 +507,7 @@ impl LocusStore {
         row.library_folder = trimmed_folder(row.library_folder.as_deref());
         row.appearance.surface = surface;
         row.appearance.accent = accent;
+        row.appearance.text_scale_pct = sanitize_text_scale_pct(row.appearance.text_scale_pct);
         self.lock_conn()?.execute(
             "INSERT INTO app_settings (id, settings_json, updated_at) VALUES (1, ?1, ?2)
              ON CONFLICT(id) DO UPDATE SET

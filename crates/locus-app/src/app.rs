@@ -65,6 +65,9 @@ actions!(
         ZoomIn,
         ZoomOut,
         ZoomReset,
+        IncreaseTextSize,
+        DecreaseTextSize,
+        ResetTextSize,
         ToggleTheme,
         MinimizeWindow,
         ZoomWindow,
@@ -114,9 +117,13 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(primary!("f"), FindInPaper, None),
         KeyBinding::new(primary!("\\"), ToggleSidebar, Some(KEY_CONTEXT)),
         KeyBinding::new(primary!("shift-\\"), ToggleRightSidebar, Some(KEY_CONTEXT)),
-        KeyBinding::new(primary!("="), ZoomIn, Some(KEY_CONTEXT)),
-        KeyBinding::new(primary!("-"), ZoomOut, Some(KEY_CONTEXT)),
-        KeyBinding::new(primary!("0"), ZoomReset, Some(KEY_CONTEXT)),
+        KeyBinding::new(primary!("="), IncreaseTextSize, None),
+        KeyBinding::new(primary!("+"), IncreaseTextSize, None),
+        KeyBinding::new(primary!("shift-="), IncreaseTextSize, None),
+        KeyBinding::new(primary!("-"), DecreaseTextSize, None),
+        KeyBinding::new(primary!("_"), DecreaseTextSize, None),
+        KeyBinding::new(primary!("shift--"), DecreaseTextSize, None),
+        KeyBinding::new(primary!("0"), ResetTextSize, None),
         KeyBinding::new(primary!("/"), OpenHotkeys, Some(KEY_CONTEXT)),
     ]);
 
@@ -169,9 +176,13 @@ pub fn set_app_menus(cx: &mut App) {
             MenuItem::action("Toggle Left Sidebar", ToggleSidebar),
             MenuItem::action("Toggle Right Panel", ToggleRightSidebar),
             MenuItem::separator(),
-            MenuItem::action("Zoom In", ZoomIn),
-            MenuItem::action("Zoom Out", ZoomOut),
-            MenuItem::action("Actual Size", ZoomReset),
+            MenuItem::action("Increase Text Size", IncreaseTextSize),
+            MenuItem::action("Decrease Text Size", DecreaseTextSize),
+            MenuItem::action("Reset Text Size", ResetTextSize),
+            MenuItem::separator(),
+            MenuItem::action("Zoom PDF In", ZoomIn),
+            MenuItem::action("Zoom PDF Out", ZoomOut),
+            MenuItem::action("Actual PDF Size", ZoomReset),
             MenuItem::separator(),
             MenuItem::action("Toggle Light / Dark", ToggleTheme),
         ]),
@@ -725,13 +736,23 @@ impl LocusApp {
             gpui::WindowBackgroundAppearance::Opaque
         };
         window.set_background_appearance(initial_material);
+        let initial_text_scale =
+            f32::from(locus_core::sanitize_text_scale_pct(settings.appearance.text_scale_pct))
+                / 100.0;
         let initial_font: gpui::SharedString = settings
             .appearance
             .font_family
             .clone()
             .unwrap_or_else(|| DEFAULT_FONT_FAMILY.to_string())
             .into();
-        sync_component_theme(theme_mode, initial_palette, initial_font, window, cx);
+        sync_component_theme(
+            theme_mode,
+            initial_palette,
+            initial_font,
+            initial_text_scale,
+            window,
+            cx,
+        );
         cx.set_reduce_motion(settings.disable_animations);
         cx.set_global(crate::ui::UiPrefs {
             show_tooltips: settings.show_tooltips,
@@ -1018,6 +1039,11 @@ impl LocusApp {
                 switch: None,
             },
         };
+
+        let list_scroll_app = cx.entity().downgrade();
+        app.list_state.set_scroll_handler(move |_ev, _window, cx| {
+            let _ = list_scroll_app.update(cx, |_, cx| cx.notify());
+        });
 
         app.load_ignored_folder_items();
         app.load_failed_screens();
@@ -2373,15 +2399,15 @@ impl LocusApp {
                     .gap(px(14.))
                     .child(
                         div()
-                            .text_size(px(16.))
+                            .text_size(crate::ui::ui_px(16.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(t.text)
                             .child("Couldn't open your library"),
                     )
                     .child(
                         div()
-                            .text_size(px(13.))
-                            .line_height(px(19.))
+                            .text_size(crate::ui::ui_px(13.))
+                            .line_height(crate::ui::ui_px(19.))
                             .text_color(t.text_secondary)
                             .child(info.error.clone()),
                     )
@@ -2490,10 +2516,45 @@ impl LocusApp {
             window.set_background_appearance(material);
             self.last_window_material = Some(material);
         }
+        let text_scale =
+            f32::from(locus_core::sanitize_text_scale_pct(appearance.text_scale_pct)) / 100.0;
         let font = self.active_font_family();
-        sync_component_theme(self.theme_mode, self.palette, font, window, cx);
+        sync_component_theme(self.theme_mode, self.palette, font, text_scale, window, cx);
         cx.set_reduce_motion(self.settings.disable_animations);
+        self.list_state.remeasure();
         cx.notify();
+    }
+
+    /// Current UI text scale factor (1.0 at 100%, clamped 0.8..=1.5).
+    pub fn ui_text_scale(&self) -> f32 {
+        f32::from(locus_core::sanitize_text_scale_pct(
+            self.settings.appearance.text_scale_pct,
+        )) / 100.0
+    }
+
+    pub fn set_text_size(&mut self, pct: i32, window: &mut Window, cx: &mut Context<Self>) {
+        let clamped = pct.clamp(
+            i32::from(locus_core::MIN_TEXT_SCALE_PCT),
+            i32::from(locus_core::MAX_TEXT_SCALE_PCT),
+        ) as u16;
+        if clamped == self.settings.appearance.text_scale_pct {
+            return;
+        }
+        self.update_settings(|s| s.appearance.text_scale_pct = clamped, cx);
+        let rem = px(16.0 * f32::from(clamped) / 100.0);
+        gpui_component::Theme::update(cx, |theme| {
+            theme.font_size = rem;
+        });
+        window.set_rem_size(rem);
+        self.list_state.remeasure();
+        cx.notify();
+    }
+
+    pub fn step_text_size(&mut self, delta: i32, window: &mut Window, cx: &mut Context<Self>) {
+        let current = i32::from(locus_core::sanitize_text_scale_pct(
+            self.settings.appearance.text_scale_pct,
+        ));
+        self.set_text_size(current + delta, window, cx);
     }
 
     pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
@@ -3611,6 +3672,26 @@ impl LocusApp {
             self.escape(window, cx);
             return;
         }
+        if mods.secondary(cx) {
+            match key {
+                "=" | "+" => {
+                    self.step_text_size(locus_core::TEXT_SCALE_STEP_PCT, window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                "-" | "_" => {
+                    self.step_text_size(-locus_core::TEXT_SCALE_STEP_PCT, window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                "0" => {
+                    self.set_text_size(i32::from(locus_core::DEFAULT_TEXT_SCALE_PCT), window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                _ => {}
+            }
+        }
         if let Some(ob) = &self.onboarding {
             if !ob.is_typing(window, cx) {
                 match key {
@@ -3646,9 +3727,6 @@ impl LocusApp {
                 "\\" if mods.shift => self.toggle_right_sidebar(cx),
                 "|" => self.toggle_right_sidebar(cx),
                 "\\" => self.toggle_sidebar(cx),
-                "=" | "+" => self.zoom_by(ZOOM_STEP, cx),
-                "-" => self.zoom_by(-ZOOM_STEP, cx),
-                "0" => self.set_zoom(100, cx),
                 "," => self.open_modal(ModalKind::Settings, window, cx),
                 "n" => self.open_modal(ModalKind::NewProject, window, cx),
                 "o" => self.choose_pdfs(cx),
@@ -3836,6 +3914,7 @@ fn sync_component_theme(
     mode: ThemeMode,
     palette: Palette,
     font_family: gpui::SharedString,
+    text_scale: f32,
     window: &mut Window,
     cx: &mut Context<LocusApp>,
 ) {
@@ -3844,6 +3923,7 @@ fn sync_component_theme(
     } else {
         gpui_component::ThemeMode::Light
     };
+    let rem = px(16.0 * text_scale);
     gpui_component::Theme::change(target, Some(window), cx);
     gpui_component::Theme::update(cx, |theme| {
         let root_bg = if palette.glass_active {
@@ -3852,6 +3932,7 @@ fn sync_component_theme(
             palette.window_solid
         };
         theme.font_family = font_family;
+        theme.font_size = rem;
         theme.colors.background = root_bg;
         theme.tokens.background = root_bg.into();
         theme.colors.foreground = palette.text;
@@ -3868,6 +3949,7 @@ fn sync_component_theme(
         theme.colors.caret = palette.accent_text;
         theme.colors.selection = palette.selection_hl;
     });
+    window.set_rem_size(rem);
 }
 
 impl Render for LocusApp {
@@ -4013,6 +4095,15 @@ impl Render for LocusApp {
                 if this.onboarding.is_none() {
                     this.set_zoom(100, cx);
                 }
+            }))
+            .on_action(cx.listener(|this, _: &IncreaseTextSize, window, cx| {
+                this.step_text_size(locus_core::TEXT_SCALE_STEP_PCT, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &DecreaseTextSize, window, cx| {
+                this.step_text_size(-locus_core::TEXT_SCALE_STEP_PCT, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ResetTextSize, window, cx| {
+                this.set_text_size(i32::from(locus_core::DEFAULT_TEXT_SCALE_PCT), window, cx);
             }))
             .on_action(cx.listener(|this, _: &ToggleTheme, window, cx| {
                 this.toggle_theme(window, cx);

@@ -12,8 +12,9 @@ use gpui::{
     Anchor, Animation, AnimationExt, AnyElement, App, Bounds, ClipboardItem, Context, Div,
     ElementId, Entity, FontStyle, FontWeight, HighlightStyle, Hsla, InteractiveElement,
     IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, Radians,
-    RenderOnce, SharedString, SpringAnimation, SpringConfig, SpringState,
-    StatefulInteractiveElement, Styled, StyledText, Window, anchored, deferred, div, px,
+    RenderOnce, ScrollHandle, SharedString, SpringAnimation, SpringConfig, SpringState,
+    StatefulInteractiveElement, Styled, StyledText, Window, anchored, deferred, div,
+    linear_color_stop, linear_gradient, px,
 };
 use gpui_component::input::Input;
 use gpui_component::tooltip::Tooltip;
@@ -317,7 +318,7 @@ fn render_option_chips(options: &[String], t: Palette) -> AnyElement {
                 .px(px(7.))
                 .rounded_full()
                 .bg(t.hover_fill)
-                .text_size(px(11.))
+                .text_size(crate::ui::ui_px(11.))
                 .text_color(t.text_secondary)
                 .flex()
                 .items_center()
@@ -518,7 +519,7 @@ fn render_thinking_stream(
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_size(px(12.5))
+                .text_size(crate::ui::ui_px(12.5))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(t.text)
                 .child(fallback_title),
@@ -561,8 +562,8 @@ fn render_thinking_stream(
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
-                                .text_size(px(12.))
-                                .line_height(px(16.))
+                                .text_size(crate::ui::ui_px(12.))
+                                .line_height(crate::ui::ui_px(16.))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(title_color)
                                 .child(step.title.clone()),
@@ -572,8 +573,8 @@ fn render_thinking_stream(
                     el.child(
                         div()
                             .pl(px(18.))
-                            .text_size(px(11.5))
-                            .line_height(px(16.))
+                            .text_size(crate::ui::ui_px(11.5))
+                            .line_height(crate::ui::ui_px(16.))
                             .text_color(detail_color)
                             .line_clamp(2)
                             .child(detail.clone()),
@@ -863,6 +864,106 @@ fn hairline(t: Palette) -> Div {
     div().h(px(1.)).flex_shrink_0().bg(t.hover_fill)
 }
 
+const TRAY_TOP_FADE_H: f32 = 28.0;
+const TRAY_BOTTOM_FADE_H: f32 = 36.0;
+/// Soft outer feather into the breathing margin above/below scroll views so Liquid Glass has no
+/// hard edge where the dissolve ends.
+const TRAY_GLASS_FEATHER_H: f32 = 8.0;
+
+/// Soft top and bottom scroll-edge dissolves for right-rail panels (Chat, Criteria, Flags).
+/// Top fade glides in once scrolled; bottom fade disappears once content clears the bottom.
+fn tray_scroll_fades(
+    body: impl IntoElement,
+    handle: &ScrollHandle,
+    t: Palette,
+    window: &mut Window,
+) -> Div {
+    let vp_h = f32::from(handle.bounds().size.height);
+    if vp_h <= 1.0 {
+        window.request_animation_frame();
+    }
+    let scrolled_y = (-f32::from(handle.offset().y)).max(0.0);
+    let max_y = f32::from(handle.max_offset().y).max(0.0);
+    let remaining_below = (max_y - scrolled_y).max(0.0);
+    let top_strength = (scrolled_y / 20.0).clamp(0.0, 1.0);
+    let bottom_strength = (remaining_below / 20.0).clamp(0.0, 1.0);
+    let edge = if t.glass_active {
+        t.tray_solid.opacity((t.tray_bg.a * 1.15).clamp(0.55, 0.86))
+    } else {
+        t.tray_solid
+    };
+
+    div()
+        .relative()
+        .flex_1()
+        .min_h_0()
+        .child(body)
+        .when(top_strength > 0.01, |el| {
+            el.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(TRAY_TOP_FADE_H))
+                    .opacity(top_strength)
+                    .bg(linear_gradient(
+                        180.,
+                        linear_color_stop(edge, 0.0),
+                        linear_color_stop(edge.opacity(0.0), 1.0),
+                    )),
+            )
+            .when(t.glass_active, |el| {
+                el.child(
+                    div()
+                        .absolute()
+                        .top(px(-TRAY_GLASS_FEATHER_H))
+                        .left_0()
+                        .right_0()
+                        .h(px(TRAY_GLASS_FEATHER_H))
+                        .opacity(top_strength)
+                        .bg(linear_gradient(
+                            180.,
+                            linear_color_stop(edge.opacity(0.0), 0.0),
+                            linear_color_stop(edge, 1.0),
+                        )),
+                )
+            })
+        })
+        .when(bottom_strength > 0.01, |el| {
+            el.child(
+                div()
+                    .absolute()
+                    .bottom_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(TRAY_BOTTOM_FADE_H))
+                    .opacity(bottom_strength)
+                    .bg(linear_gradient(
+                        180.,
+                        linear_color_stop(edge.opacity(0.0), 0.0),
+                        linear_color_stop(edge, 1.0),
+                    )),
+            )
+            .when(t.glass_active, |el| {
+                el.child(
+                    div()
+                        .absolute()
+                        .bottom(px(-TRAY_GLASS_FEATHER_H))
+                        .left_0()
+                        .right_0()
+                        .h(px(TRAY_GLASS_FEATHER_H))
+                        .opacity(bottom_strength)
+                        .bg(linear_gradient(
+                            180.,
+                            linear_color_stop(edge, 0.0),
+                            linear_color_stop(edge.opacity(0.0), 1.0),
+                        )),
+                )
+            })
+        })
+}
+
 fn citation_tooltip(
     quote: &str,
     page: u32,
@@ -877,7 +978,7 @@ fn citation_tooltip(
                 .flex()
                 .flex_col()
                 .gap(px(2.))
-                .child(div().pb(px(3.)).line_height(px(17.)).child(quote.clone()))
+                .child(div().pb(px(3.)).line_height(crate::ui::ui_px(17.)).child(quote.clone()))
                 .child(
                     div()
                         .text_color(t.text_secondary)
@@ -890,7 +991,7 @@ fn citation_tooltip(
                 )
         })
         .max_w(px(320.))
-        .text_size(px(12.))
+        .text_size(crate::ui::ui_px(12.))
         .build(window, cx)
     }
 }
@@ -979,13 +1080,16 @@ impl LocusApp {
         match self.right_tab {
             RightTab::Chat => self.render_chat(rail, t, window, cx),
             RightTab::Criteria => self.render_criteria(rail, t, window, cx),
-            RightTab::Flags => self.render_flags_tab(rail, t, cx),
+            RightTab::Flags => self.render_flags_tab(rail, t, window, cx),
         }
     }
 
     fn render_tabs(&self, t: Palette, cx: &mut Context<Self>) -> impl IntoElement {
-        let compact = self.tray_w < COMPACT_TABS_BELOW;
-        let tab_w = if compact { TAB_W_COMPACT } else { TAB_W_FULL };
+        let scale = self.ui_text_scale().max(1.0);
+        let full_w = (TAB_W_FULL * scale).ceil();
+        let label_max = 46.0 * scale;
+        let compact = self.tray_w < (COMPACT_TABS_BELOW + 3.0 * (full_w - TAB_W_FULL));
+        let tab_w = if compact { TAB_W_COMPACT } else { full_w };
         let tab_spring = SpringConfig::new(500.0, 36.0, 1.0);
         let tab = |tab: RightTab,
                    glyph: gpui_component::Icon,
@@ -1001,9 +1105,9 @@ impl LocusApp {
                 .with_spring(
                     ("rail-tab-lbl", idx),
                     SpringAnimation::new(tab_spring).to(lbl_target),
-                    |el, v| {
+                    move |el, v| {
                         let v = v.clamp(0.0, 1.0);
-                        el.max_w(px(46.0 * v)).ml(px(5.0 * v)).opacity(v)
+                        el.max_w(px(label_max * v)).ml(px(5.0 * v)).opacity(v)
                     },
                 );
             div()
@@ -1014,7 +1118,7 @@ impl LocusApp {
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                .text_size(px(12.5))
+                .text_size(crate::ui::ui_px(12.5))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(if selected { t.text } else { t.text_secondary })
                 .when(!selected, |el| el.hover(move |s| s.text_color(t.text)))
@@ -1104,6 +1208,7 @@ impl LocusApp {
         };
         div()
             .h(px(36.))
+            .mb(px(6.))
             .pl(px(PAD - 4.))
             .pr(px(PAD - 6.))
             .flex_shrink_0()
@@ -1224,8 +1329,8 @@ impl LocusApp {
             .flex()
             .items_center()
             .justify_center()
-            .text_size(px(11.))
-            .line_height(px(14.))
+            .text_size(crate::ui::ui_px(11.))
+            .line_height(crate::ui::ui_px(14.))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(t.text_secondary)
             .cursor_pointer()
@@ -1321,8 +1426,8 @@ impl LocusApp {
             .when(!assessment.note.is_empty(), |el| {
                 el.child(
                     div()
-                        .text_size(px(12.5))
-                        .line_height(px(18.))
+                        .text_size(crate::ui::ui_px(12.5))
+                        .line_height(crate::ui::ui_px(18.))
                         .text_color(t.text_secondary)
                         .child(assessment.note.clone()),
                 )
@@ -1377,8 +1482,8 @@ impl LocusApp {
             .rounded(px(5.))
             .bg(bg)
             .text_color(fg)
-            .text_size(px(11.))
-            .line_height(px(14.))
+            .text_size(crate::ui::ui_px(11.))
+            .line_height(crate::ui::ui_px(14.))
             .flex()
             .items_center()
             .gap(px(4.))
@@ -1443,8 +1548,8 @@ impl LocusApp {
         div()
             .flex()
             .flex_col()
-            .text_size(px(12.5))
-            .line_height(px(20.))
+            .text_size(crate::ui::ui_px(12.5))
+            .line_height(crate::ui::ui_px(20.))
             .children(lines.into_iter().map(|words| {
                 if words.is_empty() {
                     return div().h(px(8.)).into_any_element();
@@ -1610,8 +1715,8 @@ impl LocusApp {
             .gap(px(10.))
             .child(
                 div()
-                    .text_size(px(12.5))
-                    .line_height(px(18.))
+                    .text_size(crate::ui::ui_px(12.5))
+                    .line_height(crate::ui::ui_px(18.))
                     .text_color(t.text_secondary)
                     .child("AI evidence hidden until you record a decision"),
             )
@@ -1677,7 +1782,7 @@ impl LocusApp {
                 .items_center()
                 .gap_x(px(10.))
                 .gap_y(px(2.))
-                .text_size(px(11.5))
+                .text_size(crate::ui::ui_px(11.5))
                 .text_color(t.text_muted)
                 .children(items.into_iter().map(|(text, mono)| {
                     div()
@@ -1730,26 +1835,28 @@ impl LocusApp {
         let content = div()
             .px(px(PAD))
             .pt(px(8.))
-            .pb(px(12.))
+            .pb(px(24.))
             .flex()
             .flex_col()
             .gap(px(14.))
             .children(stream);
         let scroll = match rail.still {
-            None => div()
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .child(lens_swipe_capture(cx))
-                .child(
-                    div()
-                        .id("chat-scroll")
-                        .size_full()
-                        .overflow_y_scroll()
-                        .track_scroll(&self.chat_scroll)
-                        .child(content),
-                )
-                .into_any_element(),
+            None => {
+                let inner = div()
+                    .relative()
+                    .size_full()
+                    .child(lens_swipe_capture(cx))
+                    .child(
+                        div()
+                            .id("chat-scroll")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.chat_scroll)
+                            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
+                            .child(content),
+                    );
+                tray_scroll_fades(inner, &self.chat_scroll, t, window).into_any_element()
+            }
             Some(copy) => div()
                 .flex_1()
                 .min_h_0()
@@ -1935,7 +2042,7 @@ impl LocusApp {
                         .flex()
                         .items_center()
                         .gap(px(5.))
-                        .text_size(px(11.5))
+                        .text_size(crate::ui::ui_px(11.5))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(t.text_secondary)
                         .child(dot(6., t.red))
@@ -1944,8 +2051,8 @@ impl LocusApp {
             })
             .child(
                 div()
-                    .text_size(px(12.5))
-                    .line_height(px(18.))
+                    .text_size(crate::ui::ui_px(12.5))
+                    .line_height(crate::ui::ui_px(18.))
                     .text_color(t.red)
                     .child(message.to_string()),
             )
@@ -1979,8 +2086,8 @@ impl LocusApp {
             .gap(px(8.))
             .child(
                 div()
-                    .text_size(px(12.5))
-                    .line_height(px(18.))
+                    .text_size(crate::ui::ui_px(12.5))
+                    .line_height(crate::ui::ui_px(18.))
                     .text_color(t.text_secondary)
                     .child(format!("{name} hasn't screened this paper")),
             )
@@ -2050,8 +2157,8 @@ impl LocusApp {
                                         .child(pr.decision.label()),
                                 )
                         }
-                        .text_size(px(13.5))
-                        .line_height(px(18.))
+                        .text_size(crate::ui::ui_px(13.5))
+                        .line_height(crate::ui::ui_px(18.))
                         .font_weight(FontWeight::SEMIBOLD);
 
                         let summary_block = div()
@@ -2343,7 +2450,7 @@ impl LocusApp {
             .flex()
             .items_center()
             .gap(px(6.))
-            .text_size(px(11.5))
+            .text_size(crate::ui::ui_px(11.5))
             .when_some(ident.mark, |el, lab| {
                 el.child(provider_mark(lab, 12., true, t.text))
             })
@@ -2391,8 +2498,8 @@ impl LocusApp {
             .flex()
             .items_center()
             .gap(px(5.))
-            .text_size(px(13.5))
-            .line_height(px(18.))
+            .text_size(crate::ui::ui_px(13.5))
+            .line_height(crate::ui::ui_px(18.))
             .font_weight(FontWeight::SEMIBOLD)
             .child(div().text_color(t.text).child("Suggestion:"))
             .child(
@@ -2479,8 +2586,8 @@ impl LocusApp {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_size(px(12.5))
-                        .line_height(px(18.))
+                        .text_size(crate::ui::ui_px(12.5))
+                        .line_height(crate::ui::ui_px(18.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(t.text)
                         .child(title),
@@ -2488,7 +2595,7 @@ impl LocusApp {
                 .child(
                     div()
                         .flex_shrink_0()
-                        .text_size(px(11.5))
+                        .text_size(crate::ui::ui_px(11.5))
                         .text_color(t.amber)
                         .child("Differs"),
                 )
@@ -2598,8 +2705,8 @@ impl LocusApp {
                             .id(title_id)
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(12.5))
-                            .line_height(px(18.))
+                            .text_size(crate::ui::ui_px(12.5))
+                            .line_height(crate::ui::ui_px(18.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(t.text)
                             .when_some(rule_tip.filter(|_| live), |el, tip| {
@@ -2614,7 +2721,7 @@ impl LocusApp {
                             .flex_shrink_0()
                             .max_w(px(130.))
                             .truncate()
-                            .text_size(px(11.5))
+                            .text_size(crate::ui::ui_px(11.5))
                             .text_color(verdict_color(verdict, t))
                             .when_some(verdict_tip, |el, tip| el.tooltip(tooltip(tip)))
                             .child(verdict_text),
@@ -2633,8 +2740,8 @@ impl LocusApp {
                     if !c.description.is_empty() {
                         body_items.push(
                             div()
-                                .text_size(px(12.))
-                                .line_height(px(17.))
+                                .text_size(crate::ui::ui_px(12.))
+                                .line_height(crate::ui::ui_px(17.))
                                 .text_color(t.text_secondary)
                                 .child(c.description.clone())
                                 .into_any_element(),
@@ -2744,8 +2851,8 @@ impl LocusApp {
                     .flex()
                     .items_center()
                     .gap(px(5.))
-                    .text_size(px(11.5))
-                    .line_height(px(15.))
+                    .text_size(crate::ui::ui_px(11.5))
+                    .line_height(crate::ui::ui_px(15.))
                     .text_color(t.text_muted)
                     .when_some(ident.mark, |el, lab| {
                         el.child(provider_mark(lab, 12., false, t.text_muted))
@@ -2820,7 +2927,7 @@ impl LocusApp {
                     .flex()
                     .items_center()
                     .gap(px(7.))
-                    .text_size(px(12.5))
+                    .text_size(crate::ui::ui_px(12.5))
                     .font_weight(FontWeight::MEDIUM)
                     .child(dot(7., decision_color(proposal.suggested_decision, t)))
                     .child(format!(
@@ -2830,8 +2937,8 @@ impl LocusApp {
             )
             .child(
                 div()
-                    .text_size(px(12.))
-                    .line_height(px(17.))
+                    .text_size(crate::ui::ui_px(12.))
+                    .line_height(crate::ui::ui_px(17.))
                     .text_color(t.text_secondary)
                     .child(proposal.reason.clone()),
             )
@@ -2938,7 +3045,7 @@ impl LocusApp {
             Input::new(&self.chat_input)
                 .appearance(false)
                 .w_full()
-                .text_size(px(12.5))
+                .text_size(crate::ui::ui_px(12.5))
                 .into_any_element()
         } else {
             // Looks like the input, which there is only ever one of.
@@ -2960,6 +3067,7 @@ impl LocusApp {
             .relative()
             .flex_shrink_0()
             .px(px(PAD - 4.))
+            .pt(px(10.))
             .pb(px(10.))
             .flex()
             .flex_col()
@@ -3176,7 +3284,7 @@ impl LocusApp {
             return row.child(
                 div()
                     .px(px(6.))
-                    .text_size(px(12.))
+                    .text_size(crate::ui::ui_px(12.))
                     .text_color(t.text_secondary)
                     .child("Built-in answers, no AI"),
             );
@@ -3223,8 +3331,8 @@ impl LocusApp {
             .flex()
             .items_center()
             .gap(px(5.))
-            .text_size(px(12.))
-            .line_height(px(16.));
+            .text_size(crate::ui::ui_px(12.))
+            .line_height(crate::ui::ui_px(16.));
 
         let tip_text = if self.accounts.checking && connected.is_empty() {
             trigger = trigger.child(
@@ -3682,8 +3790,14 @@ impl LocusApp {
             } else {
                 0.0
             };
-            let here_page =
-                self.render_criteria_lens_page(rail.with_lens(active_lens), entry, age, t, cx);
+            let here_page = self.render_criteria_lens_page(
+                rail.with_lens(active_lens),
+                entry,
+                age,
+                t,
+                window,
+                cx,
+            );
             let here_page = if rail.live() && !swiping {
                 let enter = self.lens_enter;
                 enter_from(
@@ -3707,7 +3821,14 @@ impl LocusApp {
                     (
                         neighbor.index(),
                         dir,
-                        self.render_criteria_lens_page(rail.with_lens(neighbor), entry, age, t, cx),
+                        self.render_criteria_lens_page(
+                            rail.with_lens(neighbor),
+                            entry,
+                            age,
+                            t,
+                            window,
+                            cx,
+                        ),
                     )
                 })
             } else {
@@ -3738,7 +3859,14 @@ impl LocusApp {
                 pager.into_any_element()
             }
         } else {
-            self.render_criteria_lens_page(rail.with_lens(DualViewLens::Primary), entry, age, t, cx)
+            self.render_criteria_lens_page(
+                rail.with_lens(DualViewLens::Primary),
+                entry,
+                age,
+                t,
+                window,
+                cx,
+            )
         };
 
         div()
@@ -3759,6 +3887,7 @@ impl LocusApp {
         entry: Option<&PaperEntry>,
         age: Duration,
         t: Palette,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let lens = rail.lens;
@@ -3867,7 +3996,7 @@ impl LocusApp {
                                     .flex()
                                     .items_center()
                                     .gap(px(6.))
-                                    .text_size(px(11.5))
+                                    .text_size(crate::ui::ui_px(11.5))
                                     .when_some(ident.mark, |el, lab| {
                                         el.child(provider_mark(lab, 12., true, t.text))
                                     })
@@ -4027,16 +4156,25 @@ impl LocusApp {
         };
 
         match rail.still {
-            None => div()
-                .id(("criteria-scroll", lens.index()))
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .track_scroll(&self.criteria_scrolls[lens.index()])
-                .flex()
-                .flex_col()
-                .children(rows)
-                .into_any_element(),
+            None => {
+                let handle = &self.criteria_scrolls[lens.index()];
+                let inner = div()
+                    .id(("criteria-scroll", lens.index()))
+                    .size_full()
+                    .overflow_y_scroll()
+                    .track_scroll(handle)
+                    .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
+                    .child(
+                        div()
+                            .pb(px(24.))
+                            .flex()
+                            .flex_col()
+                            .children(rows),
+                    );
+                tray_scroll_fades(inner, handle, t, window)
+                    .mb(px(8.))
+                    .into_any_element()
+            }
             Some(copy) => div()
                 .flex_1()
                 .min_h_0()
@@ -4143,7 +4281,7 @@ impl LocusApp {
             .flex()
             .items_center()
             .gap(px(6.))
-            .text_size(px(11.))
+            .text_size(crate::ui::ui_px(11.))
             .text_color(t.text_muted)
             .child(div().flex_1().min_w_0().child("Criterion"))
             .child(col_ident("dual-col-p", &first))
@@ -4194,7 +4332,7 @@ impl LocusApp {
                         ))
                         .child(
                             div()
-                                .text_size(px(12.5))
+                                .text_size(crate::ui::ui_px(12.5))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(t.text)
                                 .child("Decision"),
@@ -4207,7 +4345,7 @@ impl LocusApp {
                         .truncate()
                         .flex()
                         .justify_end()
-                        .text_size(px(11.5))
+                        .text_size(crate::ui::ui_px(11.5))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(decision_color(primary.suggested_decision, t))
                         .child(primary.suggested_decision.label()),
@@ -4219,7 +4357,7 @@ impl LocusApp {
                         .truncate()
                         .flex()
                         .justify_end()
-                        .text_size(px(11.5))
+                        .text_size(crate::ui::ui_px(11.5))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(decision_color(secondary.suggested_decision, t))
                         .child(secondary.suggested_decision.label()),
@@ -4250,7 +4388,7 @@ impl LocusApp {
                             .gap(px(3.))
                             .child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .text_size(crate::ui::ui_px(11.5))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(t.text)
                                     .child(name),
@@ -4337,7 +4475,7 @@ impl LocusApp {
                 .truncate()
                 .flex()
                 .justify_end()
-                .text_size(px(11.5))
+                .text_size(crate::ui::ui_px(11.5))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(verdict_color(verdict, t))
                 .when_some(tip, |el, full| el.tooltip(tooltip(full)))
@@ -4388,8 +4526,8 @@ impl LocusApp {
                             .gap(px(2.))
                             .child(
                                 div()
-                                    .text_size(px(12.5))
-                                    .line_height(px(17.))
+                                    .text_size(crate::ui::ui_px(12.5))
+                                    .line_height(crate::ui::ui_px(17.))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(t.text)
                                     .child(row.criterion_title.clone()),
@@ -4397,7 +4535,7 @@ impl LocusApp {
                             .when(revised, |el| {
                                 el.child(
                                     div()
-                                        .text_size(px(11.))
+                                        .text_size(crate::ui::ui_px(11.))
                                         .text_color(t.text_muted)
                                         .child("Revised in chat"),
                                 )
@@ -4487,7 +4625,7 @@ impl LocusApp {
                         .flex()
                         .items_start()
                         .gap(px(6.))
-                        .text_size(px(11.5))
+                        .text_size(crate::ui::ui_px(11.5))
                         .when(show_verdict, |el| {
                             el.child(
                                 div()
@@ -4568,8 +4706,8 @@ impl LocusApp {
                 .child(
                     div().px(px(8.)).py(px(6.)).child(
                         div()
-                            .text_size(px(12.5))
-                            .line_height(px(18.))
+                            .text_size(crate::ui::ui_px(12.5))
+                            .line_height(crate::ui::ui_px(18.))
                             .text_color(t.text_secondary)
                             .line_clamp(4)
                             .child(note.clone()),
@@ -4657,8 +4795,8 @@ impl LocusApp {
                     .when_some(rule_tip, |el, tip| el.tooltip(tooltip(tip)))
                     .child(
                         div()
-                            .text_size(px(13.))
-                            .line_height(px(18.))
+                            .text_size(crate::ui::ui_px(13.))
+                            .line_height(crate::ui::ui_px(18.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(t.text)
                             .child(c.title.clone()),
@@ -4666,7 +4804,7 @@ impl LocusApp {
                     .when(revised_in_chat, |el| {
                         el.child(
                             div()
-                                .text_size(px(11.))
+                                .text_size(crate::ui::ui_px(11.))
                                 .text_color(t.text_muted)
                                 .child("Revised in chat"),
                         )
@@ -4683,8 +4821,8 @@ impl LocusApp {
                     .flex_shrink_0()
                     .max_w(px(140.))
                     .truncate()
-                    .text_size(px(12.))
-                    .line_height(px(18.))
+                    .text_size(crate::ui::ui_px(12.))
+                    .line_height(crate::ui::ui_px(18.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(verdict_color(verdict, t))
                     .when_some(verdict_tip, |el, tip| el.tooltip(tooltip(tip)))
@@ -4703,8 +4841,8 @@ impl LocusApp {
             if !c.description.is_empty() {
                 body_items.push(
                     div()
-                        .text_size(px(12.))
-                        .line_height(px(17.))
+                        .text_size(crate::ui::ui_px(12.))
+                        .line_height(crate::ui::ui_px(17.))
                         .text_color(t.text_secondary)
                         .child(c.description.clone())
                         .into_any_element(),
@@ -4793,7 +4931,7 @@ impl LocusApp {
             .flex()
             .items_center()
             .gap(px(8.))
-            .text_size(px(12.5))
+            .text_size(crate::ui::ui_px(12.5))
             .cursor_pointer()
             .hover(move |s| s.bg(t.selected_fill))
             .when(rail.live(), |el| {
@@ -4815,15 +4953,15 @@ impl LocusApp {
                     .flex_col()
                     .child(
                         div()
-                            .text_size(px(11.))
-                            .line_height(px(14.))
+                            .text_size(crate::ui::ui_px(11.))
+                            .line_height(crate::ui::ui_px(14.))
                             .text_color(t.text_secondary)
                             .child("Exclusion reason"),
                     )
                     .child(
                         div()
                             .truncate()
-                            .line_height(px(17.))
+                            .line_height(crate::ui::ui_px(17.))
                             .font_weight(FontWeight::MEDIUM)
                             .child(
                                 reason
@@ -4916,8 +5054,8 @@ impl LocusApp {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .text_size(px(12.5))
-                    .line_height(px(17.))
+                    .text_size(crate::ui::ui_px(12.5))
+                    .line_height(crate::ui::ui_px(17.))
                     .cursor_pointer()
                     .hover(move |s| s.bg(t.hover_fill))
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -4958,7 +5096,7 @@ impl LocusApp {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(12.5))
+                            .text_size(crate::ui::ui_px(12.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(t.text_secondary)
                             .child("Waiting to be analyzed"),
@@ -4997,8 +5135,8 @@ impl LocusApp {
                     .gap(px(10.))
                     .child(
                         div()
-                            .text_size(px(12.5))
-                            .line_height(px(18.))
+                            .text_size(crate::ui::ui_px(12.5))
+                            .line_height(crate::ui::ui_px(18.))
                             .text_color(t.red)
                             .child(problem),
                     )
@@ -5041,7 +5179,7 @@ impl LocusApp {
                     .flex()
                     .items_center()
                     .gap(px(5.))
-                    .text_size(px(12.))
+                    .text_size(crate::ui::ui_px(12.))
                     .when(!open_here, |el| el.tooltip(tooltip(tip)))
                     .when(rail.live(), |el| {
                         el.capture_any_mouse_down(cx.listener(move |this, _, _, _| {
@@ -5139,7 +5277,7 @@ impl LocusApp {
                 .gap(px(12.))
                 .child(
                     div()
-                        .text_size(px(14.))
+                        .text_size(crate::ui::ui_px(14.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(t.text)
                         .child("Not screened yet"),
@@ -5156,7 +5294,7 @@ impl LocusApp {
                             .px(px(8.))
                             .py(px(3.))
                             .rounded(px(6.))
-                            .text_size(px(11.5))
+                            .text_size(crate::ui::ui_px(11.5))
                             .text_color(t.text_muted)
                             .cursor_pointer()
                             .hover(move |s| s.text_color(t.text_secondary).bg(t.hover_fill))
@@ -5256,7 +5394,13 @@ impl LocusApp {
 
     // --- Flags ------------------------------------------------------------------------------
 
-    fn render_flags_tab(&self, rail: Rail, t: Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn render_flags_tab(
+        &self,
+        rail: Rail,
+        t: Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let flags = rail.flags;
         // Before the text is read, nothing is known to be matched or unmatched.
         let read = rail.entry.filter(|e| {
@@ -5284,7 +5428,7 @@ impl LocusApp {
             .when(rail.entry.is_some(), |el| {
                 el.child(
                     div()
-                        .text_size(px(12.5))
+                        .text_size(crate::ui::ui_px(12.5))
                         .text_color(t.text_secondary)
                         .child("Highlights on PDF"),
                 )
@@ -5303,7 +5447,7 @@ impl LocusApp {
                 button("manage-flags", "Manage", ButtonKind::Quiet, t)
                     .h(px(24.))
                     .px(px(7.))
-                    .text_size(px(12.))
+                    .text_size(crate::ui::ui_px(12.))
                     .when(rail.live(), |el| {
                         el.tooltip(tooltip("Add or edit keyword flags"))
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -5347,7 +5491,7 @@ impl LocusApp {
             div()
                 .px(px(PAD))
                 .py(px(24.))
-                .text_size(px(12.5))
+                .text_size(crate::ui::ui_px(12.5))
                 .text_color(t.text_secondary)
                 .child("Reading paper text")
                 .into_any_element()
@@ -5375,7 +5519,7 @@ impl LocusApp {
                                 .flex()
                                 .items_center()
                                 .gap(px(7.))
-                                .text_size(px(12.5))
+                                .text_size(crate::ui::ui_px(12.5))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(t.text)
                                 .child(dot(7., flag_color(polarity, t)))
@@ -5424,7 +5568,7 @@ impl LocusApp {
                     .items_center()
                     .gap(px(6.))
                     .cursor_pointer()
-                    .text_size(px(12.))
+                    .text_size(crate::ui::ui_px(12.))
                     .text_color(t.text_secondary)
                     .hover(move |s| s.bg(t.hover_fill).text_color(t.text))
                     .when(rail.live(), |el| {
@@ -5459,20 +5603,24 @@ impl LocusApp {
             let content = div()
                 .px(px(PAD))
                 .pt(px(12.))
-                .pb(px(16.))
+                .pb(px(24.))
                 .flex()
                 .flex_col()
                 .gap(px(14.))
                 .children(sections);
             match rail.still {
-                None => div()
-                    .id("flags-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.flags_scroll)
-                    .child(content)
-                    .into_any_element(),
+                None => {
+                    let inner = div()
+                        .id("flags-scroll")
+                        .size_full()
+                        .overflow_y_scroll()
+                        .track_scroll(&self.flags_scroll)
+                        .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
+                        .child(content);
+                    tray_scroll_fades(inner, &self.flags_scroll, t, window)
+                        .mb(px(8.))
+                        .into_any_element()
+                }
                 Some(copy) => div()
                     .flex_1()
                     .min_h_0()
@@ -5551,7 +5699,7 @@ fn render_missing_quote(id: String, quote: &str, excerpt: bool, t: Palette) -> A
         .flex()
         .items_center()
         .gap(px(6.))
-        .text_size(px(11.))
+        .text_size(crate::ui::ui_px(11.))
         .text_color(t.text_muted)
         .tooltip(tooltip_always(tip))
         .child(
@@ -5583,7 +5731,7 @@ fn pill(bg: Hsla, fg: Hsla) -> Div {
         .flex()
         .items_center()
         .gap(px(6.))
-        .text_size(px(11.5))
+        .text_size(crate::ui::ui_px(11.5))
 }
 
 fn render_question(m: &ChatMessage, t: Palette) -> AnyElement {
@@ -5597,8 +5745,8 @@ fn render_question(m: &ChatMessage, t: Palette) -> AnyElement {
                 .py(px(8.))
                 .rounded(px(12.))
                 .bg(t.selected_fill)
-                .text_size(px(12.5))
-                .line_height(px(18.))
+                .text_size(crate::ui::ui_px(12.5))
+                .line_height(crate::ui::ui_px(18.))
                 .child(m.content.clone()),
         )
         .into_any_element()
@@ -5606,7 +5754,7 @@ fn render_question(m: &ChatMessage, t: Palette) -> AnyElement {
 
 fn answered(text: &'static str, t: Palette) -> Div {
     div()
-        .text_size(px(12.))
+        .text_size(crate::ui::ui_px(12.))
         .text_color(t.text_secondary)
         .child(text)
 }
@@ -5850,7 +5998,7 @@ impl RenderOnce for EffortControl {
             .flex()
             .items_center()
             .justify_between()
-            .text_size(px(12.))
+            .text_size(crate::ui::ui_px(12.))
             .text_color(t.text_secondary)
             .child(build_track())
             .child(div().text_color(t.text).child(active_label))
@@ -5983,7 +6131,7 @@ impl RenderOnce for ComposerModelMenu {
                 div()
                     .px(px(10.))
                     .py(px(14.))
-                    .text_size(px(12.5))
+                    .text_size(crate::ui::ui_px(12.5))
                     .text_color(t.text_secondary)
                     .child("Checking accounts…")
                     .into_any_element(),
@@ -6000,8 +6148,8 @@ impl RenderOnce for ComposerModelMenu {
                     .gap(px(10.))
                     .child(
                         div()
-                            .text_size(px(12.5))
-                            .line_height(px(18.))
+                            .text_size(crate::ui::ui_px(12.5))
+                            .line_height(crate::ui::ui_px(18.))
                             .text_color(t.text_secondary)
                             .child("Connect a provider to choose a model."),
                     )
@@ -6132,7 +6280,7 @@ impl RenderOnce for ComposerModelMenu {
                 div()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(12.))
+                    .text_size(crate::ui::ui_px(12.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(t.text_secondary)
                     .child(selected_entry.title),
@@ -6187,7 +6335,7 @@ impl RenderOnce for ComposerModelMenu {
                     div()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(11.5))
+                        .text_size(crate::ui::ui_px(11.5))
                         .text_color(t.text_secondary)
                         .child(if lost.uses_api_key() {
                             format!("{} needs an API key.", provider_name(lost))
@@ -6199,7 +6347,7 @@ impl RenderOnce for ComposerModelMenu {
                     button("model-reconnect", "Reconnect", ButtonKind::Secondary, t)
                         .h(px(22.))
                         .px(px(8.))
-                        .text_size(px(11.5))
+                        .text_size(crate::ui::ui_px(11.5))
                         .on_click(move |_, window, cx| {
                             app_for_reconnect.update(cx, |this, cx| {
                                 set_open(this, false);
@@ -6231,7 +6379,7 @@ impl RenderOnce for ComposerModelMenu {
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .text_size(px(12.5))
+                .text_size(crate::ui::ui_px(12.5))
                 .text_color(t.text)
                 .when(taken_by.is_some(), |el| el.opacity(0.45))
                 .when(taken_by.is_none(), |el| {
@@ -6242,7 +6390,7 @@ impl RenderOnce for ComposerModelMenu {
                     el.child(
                         div()
                             .flex_shrink_0()
-                            .text_size(px(11.5))
+                            .text_size(crate::ui::ui_px(11.5))
                             .text_color(t.text_muted)
                             .child(who),
                     )
@@ -6251,7 +6399,7 @@ impl RenderOnce for ComposerModelMenu {
                     el.child(
                         div()
                             .flex_shrink_0()
-                            .text_size(px(11.5))
+                            .text_size(crate::ui::ui_px(11.5))
                             .text_color(t.text_muted)
                             .child("In memory"),
                     )
@@ -6305,7 +6453,7 @@ impl RenderOnce for ComposerModelMenu {
                 .px(px(8.))
                 .flex()
                 .items_center()
-                .text_size(px(12.))
+                .text_size(crate::ui::ui_px(12.))
                 .text_color(t.text_muted)
                 .child(note)
         });
@@ -6351,7 +6499,7 @@ impl RenderOnce for ComposerModelMenu {
                 .rounded(px(6.))
                 .flex()
                 .items_center()
-                .text_size(px(12.))
+                .text_size(crate::ui::ui_px(12.))
                 .text_color(t.text_secondary)
                 .cursor_pointer()
                 .hover(move |s| s.bg(t.hover_fill).text_color(t.text))
@@ -6373,7 +6521,7 @@ impl RenderOnce for ComposerModelMenu {
                     .rounded(px(6.))
                     .flex()
                     .items_center()
-                    .text_size(px(12.))
+                    .text_size(crate::ui::ui_px(12.))
                     .text_color(t.text_secondary)
                     .when(busy, |el| {
                         el.opacity(0.42)
@@ -6448,7 +6596,7 @@ impl RenderOnce for ComposerModelMenu {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_size(px(11.5))
+                    .text_size(crate::ui::ui_px(11.5))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(if is_active { t.text } else { t.text_secondary })
                     .cursor_pointer()
@@ -6513,7 +6661,7 @@ impl RenderOnce for ComposerModelMenu {
                         .gap(px(8.))
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(crate::ui::ui_px(12.))
                                 .text_color(t.text_secondary)
                                 .child("Two AI models"),
                         )

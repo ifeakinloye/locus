@@ -3940,7 +3940,7 @@ dependencies = [
 
 [[package]]
 name = "locus-ai"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "anyhow",
  "axum",
@@ -3962,7 +3962,7 @@ dependencies = [
 
 [[package]]
 name = "locus-app"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "chrono",
  "core-foundation 0.10.1",
@@ -3993,7 +3993,7 @@ dependencies = [
 
 [[package]]
 name = "locus-core"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "chrono",
  "csv",
@@ -4008,7 +4008,7 @@ dependencies = [
 
 [[package]]
 name = "locus-pdf"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "hayro",
  "image",

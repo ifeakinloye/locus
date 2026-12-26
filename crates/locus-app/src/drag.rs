@@ -777,7 +777,7 @@ impl LocusApp {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .text_size(px(11.5))
+                    .text_size(crate::ui::ui_px(11.5))
                     .text_color(color)
                     .when(waiting, |el| el.bg(t.sidebar_solid))
                     .child(zone.label())
@@ -868,14 +868,14 @@ impl LocusApp {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(11.5))
+                            .text_size(crate::ui::ui_px(11.5))
                             .text_color(t.text_secondary)
                             .child(lead_line),
                     )
                     .children(drag.hint.map(|hint| {
                         div()
                             .flex_shrink_0()
-                            .text_size(px(11.))
+                            .text_size(crate::ui::ui_px(11.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(t.accent_text)
                             .child(hint)
@@ -885,8 +885,8 @@ impl LocusApp {
                 div()
                     .pl(px(18.))
                     .truncate()
-                    .text_size(px(12.5))
-                    .line_height(px(16.))
+                    .text_size(crate::ui::ui_px(12.5))
+                    .line_height(crate::ui::ui_px(16.))
                     .text_color(t.text)
                     .child(lead_title),
             )
@@ -941,7 +941,7 @@ impl LocusApp {
                     .rounded(px(10.))
                     .bg(badge_bg)
                     .text_color(badge_fg)
-                    .text_size(px(11.5))
+                    .text_size(crate::ui::ui_px(11.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .flex()
                     .items_center()
@@ -1042,7 +1042,7 @@ fn removal_face(count: usize, t: Palette) -> Div {
                         .child(
                             div()
                                 .truncate()
-                                .text_size(px(12.5))
+                                .text_size(crate::ui::ui_px(12.5))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(t.red)
                                 .child(heading),
@@ -1050,7 +1050,7 @@ fn removal_face(count: usize, t: Palette) -> Div {
                         .child(
                             div()
                                 .truncate()
-                                .text_size(px(11.5))
+                                .text_size(crate::ui::ui_px(11.5))
                                 .text_color(t.text_secondary)
                                 .child(detail),
                         ),

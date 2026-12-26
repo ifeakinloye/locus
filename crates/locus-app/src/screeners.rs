@@ -593,7 +593,7 @@ impl LocusApp {
             .flex()
             .items_center()
             .justify_center()
-            .text_size(px(11.5))
+            .text_size(crate::ui::ui_px(11.5))
             .font_weight(FontWeight::MEDIUM)
             .text_color(if both_selected {
                 t.text
@@ -657,7 +657,7 @@ impl LocusApp {
                 .items_center()
                 .justify_center()
                 .gap(px(5.))
-                .text_size(px(11.5))
+                .text_size(crate::ui::ui_px(11.5))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(if selected { t.text } else { t.text_secondary })
                 .when(is_not_run, |el| el.opacity(0.55))
@@ -761,7 +761,7 @@ impl LocusApp {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_size(px(11.5))
+                    .text_size(crate::ui::ui_px(11.5))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(if active { t.text } else { t.text_secondary })
                     .when(!active, |el| {
@@ -788,7 +788,7 @@ impl LocusApp {
                             .id("tutorial-answers-caption")
                             .min_w_0()
                             .truncate()
-                            .text_size(px(11.5))
+                            .text_size(crate::ui::ui_px(11.5))
                             .text_color(t.text_muted)
                             .tooltip(tooltip("These come from the sample, without AI"))
                             .child("Built-in answers"),
@@ -933,7 +933,7 @@ impl LocusApp {
                 .items_center()
                 .justify_center()
                 .gap(px(5.))
-                .text_size(px(11.5))
+                .text_size(crate::ui::ui_px(11.5))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(text_color)
                 .cursor_pointer()
@@ -991,7 +991,7 @@ impl LocusApp {
             .items_center()
             .justify_end()
             .gap(px(4.))
-            .text_size(px(11.5))
+            .text_size(crate::ui::ui_px(11.5))
             .text_color(t.text_secondary)
             .cursor_pointer()
             .hover(move |s| s.bg(t.hover_fill).text_color(t.text))

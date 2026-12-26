@@ -524,7 +524,7 @@ fn legend(t: Palette) -> Div {
         .flex()
         .items_center()
         .gap(px(5.))
-        .text_size(px(12.))
+        .text_size(crate::ui::ui_px(12.))
         .text_color(t.text_muted)
         .child(billing_star_icon(10., t))
         .child("API usage is billed separately.")
@@ -708,7 +708,7 @@ impl LocusApp {
                         .child(
                             div()
                                 .truncate()
-                                .text_size(px(13.5))
+                                .text_size(crate::ui::ui_px(13.5))
                                 .text_color(t.text)
                                 .child(row_label),
                         )
@@ -723,7 +723,7 @@ impl LocusApp {
                             .w(px(80.))
                             .flex_shrink_0()
                             .text_right()
-                            .text_size(px(12.))
+                            .text_size(crate::ui::ui_px(12.))
                             .text_color(t.text_muted)
                             .when_some(billing_tip, |el, tip| el.tooltip(tooltip_always(tip)))
                             .child(summary.billing_label),
@@ -734,7 +734,7 @@ impl LocusApp {
                         .w(px(116.))
                         .flex_shrink_0()
                         .text_right()
-                        .text_size(px(12.5))
+                        .text_size(crate::ui::ui_px(12.5))
                         .text_color(status_color(summary, t))
                         .child(summary.status_label),
                 )
@@ -788,7 +788,7 @@ impl LocusApp {
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(13.5))
+                            .text_size(crate::ui::ui_px(13.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(t.text)
                             .child("API keys"),
@@ -798,7 +798,7 @@ impl LocusApp {
             .child(
                 div()
                     .flex_shrink_0()
-                    .text_size(px(12.5))
+                    .text_size(crate::ui::ui_px(12.5))
                     .text_color(status_color(summary, t))
                     .child(summary.status_label),
             );
@@ -834,7 +834,7 @@ impl LocusApp {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(13.5))
+                        .text_size(crate::ui::ui_px(13.5))
                         .text_color(t.text)
                         .child(provider_display_name(kind)),
                 )
@@ -843,7 +843,7 @@ impl LocusApp {
                         .w(px(116.))
                         .flex_shrink_0()
                         .text_right()
-                        .text_size(px(12.5))
+                        .text_size(crate::ui::ui_px(12.5))
                         .text_color(status_color(row_sum, t))
                         .child(row_sum.status_label),
                 )
@@ -960,7 +960,7 @@ impl LocusApp {
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(13.5))
+                            .text_size(crate::ui::ui_px(13.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(t.text)
                             .child(header_title),
@@ -973,7 +973,7 @@ impl LocusApp {
                 el.child(
                     div()
                         .flex_shrink_0()
-                        .text_size(px(12.5))
+                        .text_size(crate::ui::ui_px(12.5))
                         .text_color(status_color(summary, t))
                         .child(summary.status_label),
                 )
@@ -1053,7 +1053,7 @@ impl LocusApp {
                     .gap(px(6.))
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(crate::ui::ui_px(13.))
                             .text_color(t.text)
                             .child(env_label),
                     )
@@ -1063,7 +1063,7 @@ impl LocusApp {
                                 .flex()
                                 .items_center()
                                 .gap(px(8.))
-                                .text_size(px(12.5))
+                                .text_size(crate::ui::ui_px(12.5))
                                 .text_color(if exhausted { t.amber } else { t.text_secondary })
                                 .child(line)
                                 .when(exhausted, |el| {
@@ -1087,7 +1087,7 @@ impl LocusApp {
                         .gap(px(12.))
                         .child(
                             div()
-                                .text_size(px(13.))
+                                .text_size(crate::ui::ui_px(13.))
                                 .text_color(t.text)
                                 .child(format!("Remove the saved {name} key from {store_name}?")),
                         )
@@ -1131,7 +1131,7 @@ impl LocusApp {
                             .gap(px(4.))
                             .child(
                                 div()
-                                    .text_size(px(13.))
+                                    .text_size(crate::ui::ui_px(13.))
                                     .text_color(t.text)
                                     .child(match key_label {
                                         Some(label) => format!("Connected using key “{label}”."),
@@ -1141,7 +1141,7 @@ impl LocusApp {
                             .when_some(credit_line, |el, (line, is_ex)| {
                                 el.child(
                                     div()
-                                        .text_size(px(12.5))
+                                        .text_size(crate::ui::ui_px(12.5))
                                         .text_color(if is_ex { t.amber } else { t.text_secondary })
                                         .child(line),
                                 )
@@ -1184,7 +1184,7 @@ impl LocusApp {
                     .gap(px(12.))
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(crate::ui::ui_px(13.))
                             .text_color(t.text)
                             .child("Finish signing in in your browser…"),
                     )
@@ -1215,7 +1215,7 @@ impl LocusApp {
                 .gap(px(12.))
                 .child(
                     div()
-                        .text_size(px(13.))
+                        .text_size(crate::ui::ui_px(13.))
                         .text_color(t.text)
                         .child("Verifying key…"),
                 )
@@ -1270,8 +1270,8 @@ impl LocusApp {
                     .when(is_openrouter, |el| {
                         el.child(
                             div()
-                                .text_size(px(12.5))
-                                .line_height(px(17.))
+                                .text_size(crate::ui::ui_px(12.5))
+                                .line_height(crate::ui::ui_px(17.))
                                 .text_color(t.text_secondary)
                                 .child("Pay-as-you-go access to Claude, GPT, and Gemini."),
                         )
@@ -1307,8 +1307,8 @@ impl LocusApp {
                     .when_some(err_msg, |el, msg| {
                         el.child(
                             div()
-                                .text_size(px(12.))
-                                .line_height(px(16.))
+                                .text_size(crate::ui::ui_px(12.))
+                                .line_height(crate::ui::ui_px(16.))
                                 .text_color(t.red)
                                 .truncate()
                                 .child(msg),
@@ -1322,7 +1322,7 @@ impl LocusApp {
                             .gap(px(8.))
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(crate::ui::ui_px(12.))
                                     .text_color(t.text_muted)
                                     .truncate()
                                     .child(format!("Stored in {store_name}.")),
@@ -1331,7 +1331,7 @@ impl LocusApp {
                                 div()
                                     .id("key-get-link")
                                     .flex_shrink_0()
-                                    .text_size(px(12.))
+                                    .text_size(crate::ui::ui_px(12.))
                                     .text_color(t.text_secondary)
                                     .cursor_pointer()
                                     .hover(move |s| s.text_color(t.text))
@@ -1375,7 +1375,7 @@ impl LocusApp {
                         .min_w_0()
                         .truncate()
                         .font_family(crate::theme::MONO_FONT_FAMILY)
-                        .text_size(px(11.5))
+                        .text_size(crate::ui::ui_px(11.5))
                         .text_color(t.text)
                         .child(cmd),
                 )
@@ -1414,7 +1414,7 @@ impl LocusApp {
 
         match conn {
             ProviderConnection::Checking => div()
-                .text_size(px(13.))
+                .text_size(crate::ui::ui_px(13.))
                 .text_color(t.text_secondary)
                 .child(format!("Checking {name}…"))
                 .into_any_element(),
@@ -1424,8 +1424,8 @@ impl LocusApp {
                 .gap(px(10.))
                 .child(
                     div()
-                        .text_size(px(12.5))
-                        .line_height(px(18.))
+                        .text_size(crate::ui::ui_px(12.5))
+                        .line_height(crate::ui::ui_px(18.))
                         .text_color(t.text_secondary)
                         .child(format!(
                             "The {name} helper connects Locus to your existing subscription with no separate API bill."
@@ -1463,7 +1463,7 @@ impl LocusApp {
                 .gap(px(10.))
                 .child(
                     div()
-                        .text_size(px(13.))
+                        .text_size(crate::ui::ui_px(13.))
                         .text_color(t.text)
                         .child(format!("Installing {name}…")),
                 )
@@ -1480,8 +1480,8 @@ impl LocusApp {
                 .gap(px(12.))
                 .child(
                     div()
-                        .text_size(px(12.5))
-                        .line_height(px(18.))
+                        .text_size(crate::ui::ui_px(12.5))
+                        .line_height(crate::ui::ui_px(18.))
                         .text_color(t.text_secondary)
                         .child(format!(
                             "Sign in with your existing {name} account to use it in Locus."
@@ -1508,7 +1508,7 @@ impl LocusApp {
                 .gap(px(12.))
                 .child(
                     div()
-                        .text_size(px(13.))
+                        .text_size(crate::ui::ui_px(13.))
                         .text_color(t.text)
                         .child("Finish signing in in your browser…"),
                 )
@@ -1540,7 +1540,7 @@ impl LocusApp {
                         .gap(px(12.))
                         .child(
                             div()
-                                .text_size(px(13.))
+                                .text_size(crate::ui::ui_px(13.))
                                 .text_color(t.text)
                                 .child(format!("Signs out of {name} for all apps on this Mac.")),
                         )
@@ -1598,7 +1598,7 @@ impl LocusApp {
                             .items_center()
                             .justify_between()
                             .gap(px(12.))
-                            .child(div().text_size(px(13.)).text_color(t.text).child(detail))
+                            .child(div().text_size(crate::ui::ui_px(13.)).text_color(t.text).child(detail))
                             .child(
                                 button(
                                     "prov-sign-out",
@@ -1620,7 +1620,7 @@ impl LocusApp {
                     .when(acct.billing == ProviderBilling::Api, |el| {
                         el.child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(crate::ui::ui_px(12.))
                                 .text_color(t.text_secondary)
                                 .child("Authenticated with an API key. Usage is billed separately."),
                         )
@@ -1648,8 +1648,8 @@ impl LocusApp {
                     .gap(px(8.))
                     .child(
                         div()
-                            .text_size(px(12.))
-                            .line_height(px(16.))
+                            .text_size(crate::ui::ui_px(12.))
+                            .line_height(crate::ui::ui_px(16.))
                             .text_color(t.red)
                             .child(msg),
                     )
@@ -1674,7 +1674,7 @@ impl LocusApp {
                     .into_any_element()
             }
             ProviderConnection::Verifying => div()
-                .text_size(px(13.))
+                .text_size(crate::ui::ui_px(13.))
                 .text_color(t.text_secondary)
                 .child("Checking…")
                 .into_any_element(),
@@ -1721,7 +1721,7 @@ impl LocusApp {
                 .rounded(px(6.))
                 .flex()
                 .items_center()
-                .text_size(px(12.))
+                .text_size(crate::ui::ui_px(12.))
                 .text_color(t.text_muted)
                 .cursor_pointer()
                 .hover(move |s| s.bg(t.hover_fill).text_color(t.text))
@@ -1767,15 +1767,15 @@ impl LocusApp {
                         .gap(px(4.))
                         .child(
                             div()
-                                .text_size(px(12.5))
-                                .line_height(px(17.))
+                                .text_size(crate::ui::ui_px(12.5))
+                                .line_height(crate::ui::ui_px(17.))
                                 .text_color(t.text_secondary)
                                 .child("Use Ollama, LM Studio, or another local server."),
                         )
                         .child(
                             div()
-                                .text_size(px(12.5))
-                                .line_height(px(17.))
+                                .text_size(crate::ui::ui_px(12.5))
+                                .line_height(crate::ui::ui_px(17.))
                                 .text_color(t.text_muted)
                                 .truncate()
                                 .child("Select a server above to switch from the built-in model."),
@@ -1804,15 +1804,15 @@ impl LocusApp {
                             .gap(px(4.))
                             .child(
                                 div()
-                                    .text_size(px(12.5))
-                                    .line_height(px(17.))
+                                    .text_size(crate::ui::ui_px(12.5))
+                                    .line_height(crate::ui::ui_px(17.))
                                     .text_color(t.text_secondary)
                                     .child(subtitle),
                             )
                             .child(
                                 div()
-                                    .text_size(px(12.5))
-                                    .line_height(px(17.))
+                                    .text_size(crate::ui::ui_px(12.5))
+                                    .line_height(crate::ui::ui_px(17.))
                                     .text_color(status_color)
                                     .truncate()
                                     .child(status_text),
@@ -1849,8 +1849,8 @@ impl LocusApp {
                                     .flex()
                                     .items_center()
                                     .gap(px(5.))
-                                    .text_size(px(12.5))
-                                    .line_height(px(17.))
+                                    .text_size(crate::ui::ui_px(12.5))
+                                    .line_height(crate::ui::ui_px(17.))
                                     .text_color(t.text_secondary)
                                     .tooltip(tooltip_always(
                                         "LM Studio's LM Link can forward requests to another machine.",
@@ -1860,8 +1860,8 @@ impl LocusApp {
                             )
                             .child(
                                 div()
-                                    .text_size(px(12.5))
-                                    .line_height(px(17.))
+                                    .text_size(crate::ui::ui_px(12.5))
+                                    .line_height(crate::ui::ui_px(17.))
                                     .text_color(status_color)
                                     .truncate()
                                     .child(status_text),
@@ -1911,7 +1911,7 @@ impl LocusApp {
                                     .flex_1()
                                     .min_w_0()
                                     .truncate()
-                                    .text_size(px(12.))
+                                    .text_size(crate::ui::ui_px(12.))
                                     .text_color(status_color)
                                     .child(status_text),
                             )
@@ -2013,7 +2013,7 @@ impl RenderOnce for LocalEndpointSwitcher {
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(px(12.))
+                .text_size(crate::ui::ui_px(12.))
                 .text_color(if active { t.text } else { t.text_secondary })
                 .cursor_pointer()
                 .when(!active, |el| el.hover(move |s| s.text_color(t.text)))

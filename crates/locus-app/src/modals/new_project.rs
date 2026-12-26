@@ -117,7 +117,7 @@ impl LocusApp {
                             .appearance(false)
                             .h_full()
                             .w_full()
-                            .text_size(px(12.5)),
+                            .text_size(crate::ui::ui_px(12.5)),
                     ),
             )
             .child(

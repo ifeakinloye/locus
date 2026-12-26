@@ -742,13 +742,60 @@ fn zooming_keeps_the_reader_in_place() {
         })
     };
     let before = anchor(&mut app);
-    app.keys("cmd-= cmd-=");
+    app.keys("= =");
     assert_eq!(app.read(|a| (a.zoom_pct, a.drawn_zoom_pct)), (130, 130));
     let after = anchor(&mut app);
     assert_eq!(before.0, after.0);
     assert!((before.1 - after.1).abs() < 0.01, "{before:?} {after:?}");
-    app.keys("cmd-0");
+    app.keys("0");
     assert_eq!(app.read(|a| a.zoom_pct), 100);
+}
+
+#[test]
+fn ui_text_size_hotkeys_scale_clamp_and_reset() {
+    let mut app = TestApp::demo();
+    let (k_eq, k_plus, k_minus, k_zero) = if cfg!(target_os = "macos") {
+        ("cmd-=", "cmd-+", "cmd--", "cmd-0")
+    } else {
+        ("ctrl-=", "ctrl-+", "ctrl--", "ctrl-0")
+    };
+
+    assert_eq!(app.read(|a| a.settings.appearance.text_scale_pct), 100);
+    assert_eq!(app.read(|a| a.zoom_pct), 100);
+
+    // Cmd/Ctrl + = and Cmd/Ctrl + + increase UI text size without changing PDF zoom.
+    app.keys(k_eq);
+    app.keys(k_plus);
+    assert_eq!(app.read(|a| a.settings.appearance.text_scale_pct), 120);
+    assert_eq!(app.read(|a| a.zoom_pct), 100);
+    app.with(|_, window, _| {
+        assert!((f32::from(window.rem_size()) - 19.2).abs() < 0.01);
+    });
+
+    // Cmd/Ctrl + - decreases UI text size and clamps at 80%.
+    for _ in 0..8 {
+        app.keys(k_minus);
+    }
+    assert_eq!(app.read(|a| a.settings.appearance.text_scale_pct), 80);
+    app.with(|_, window, _| {
+        assert!((f32::from(window.rem_size()) - 12.8).abs() < 0.01);
+    });
+
+    // Clamps cleanly at 150%.
+    for _ in 0..10 {
+        app.keys(k_eq);
+    }
+    assert_eq!(app.read(|a| a.settings.appearance.text_scale_pct), 150);
+    app.with(|_, window, _| {
+        assert!((f32::from(window.rem_size()) - 24.0).abs() < 0.01);
+    });
+
+    // Cmd/Ctrl + 0 resets to 100%.
+    app.keys(k_zero);
+    assert_eq!(app.read(|a| a.settings.appearance.text_scale_pct), 100);
+    app.with(|_, window, _| {
+        assert!((f32::from(window.rem_size()) - 16.0).abs() < 0.01);
+    });
 }
 
 #[test]

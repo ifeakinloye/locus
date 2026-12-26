@@ -585,6 +585,7 @@ fn settings_default_then_persist_and_reject_unsafe_limits() {
             grain: 20,
             font_family: Some("Georgia".into()),
             custom_font_path: None,
+            text_scale_pct: 120,
         },
         show_tooltips: false,
         disable_animations: true,

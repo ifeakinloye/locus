@@ -313,7 +313,7 @@ fn render_model_row(
                     .flex_1()
                     .min_w_0()
                     .py(px(8.))
-                    .text_size(px(13.))
+                    .text_size(crate::ui::ui_px(13.))
                     .text_color(t.text)
                     .child(format!("Delete {}? Frees {size_text}.", model.name)),
             )
@@ -372,14 +372,14 @@ fn render_model_row(
                             .gap(px(1.))
                             .child(
                                 div()
-                                    .text_size(px(13.))
+                                    .text_size(crate::ui::ui_px(13.))
                                     .text_color(t.text)
                                     .truncate()
                                     .child(model.name),
                             )
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(crate::ui::ui_px(12.))
                                     .text_color(t.text_muted)
                                     .child(model_reason_label(model, hw)),
                             ),
@@ -389,7 +389,7 @@ fn render_model_row(
                             .w(px(64.))
                             .flex_shrink_0()
                             .text_right()
-                            .text_size(px(12.))
+                            .text_size(crate::ui::ui_px(12.))
                             .text_color(t.text_muted)
                             .child(size_text),
                     ),
@@ -403,8 +403,8 @@ fn render_model_row(
                     .gap(px(10.))
                     .child(
                         div()
-                            .text_size(px(12.5))
-                            .line_height(px(18.))
+                            .text_size(crate::ui::ui_px(12.5))
+                            .line_height(crate::ui::ui_px(18.))
                             .text_color(t.text_secondary)
                             .child(MEDGEMMA_TERMS_COPY),
                     )
@@ -475,7 +475,7 @@ fn render_model_row(
                     .flex_1()
                     .min_w_0()
                     .py(px(8.))
-                    .text_size(px(13.))
+                    .text_size(crate::ui::ui_px(13.))
                     .text_color(t.text)
                     .child(format!(
                         "Discard the {} already downloaded?",
@@ -778,14 +778,14 @@ fn render_model_row(
                 .gap(px(1.))
                 .child(
                     div()
-                        .text_size(px(13.))
+                        .text_size(crate::ui::ui_px(13.))
                         .text_color(t.text)
                         .truncate()
                         .child(model.name),
                 )
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(crate::ui::ui_px(12.))
                         .text_color(sub_color)
                         .truncate()
                         .child(sub_text),
@@ -797,7 +797,7 @@ fn render_model_row(
                 .w(px(64.))
                 .flex_shrink_0()
                 .text_right()
-                .text_size(px(12.))
+                .text_size(crate::ui::ui_px(12.))
                 .text_color(t.text_muted)
                 .child(size_text),
         )
@@ -962,7 +962,7 @@ pub(super) fn render_local_models_subpage(
             .mt(px(-6.))
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(crate::ui::ui_px(12.))
                     .text_color(t.text)
                     .child(format!(
                         "Remove all local models? Frees {}.",
@@ -978,7 +978,7 @@ pub(super) fn render_local_models_subpage(
                         button("local-del-all-cancel", "Cancel", ButtonKind::Quiet, t)
                             .h(px(24.))
                             .px(px(8.))
-                            .text_size(px(12.))
+                            .text_size(crate::ui::ui_px(12.))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let ActiveModal::Settings(form) = &mut this.modal {
                                     form.local_models_ui.confirm_delete_all = false;
@@ -995,7 +995,7 @@ pub(super) fn render_local_models_subpage(
                         )
                         .h(px(24.))
                         .px(px(8.))
-                        .text_size(px(12.))
+                        .text_size(crate::ui::ui_px(12.))
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let ActiveModal::Settings(form) = &mut this.modal {
                                 form.local_models_ui.confirm_delete_all = false;
@@ -1013,7 +1013,7 @@ pub(super) fn render_local_models_subpage(
             .mt(px(-6.))
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(crate::ui::ui_px(12.))
                     .text_color(t.text_muted)
                     .child(format!("Models use {} of storage.", format_gb(storage_bytes))),
             )
@@ -1027,7 +1027,7 @@ pub(super) fn render_local_models_subpage(
                             button("local-remove-all", "Remove all", ButtonKind::Quiet, t)
                                 .h(px(24.))
                                 .px(px(6.))
-                                .text_size(px(12.))
+                                .text_size(crate::ui::ui_px(12.))
                                 .text_color(t.text_muted)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     if let ActiveModal::Settings(form) = &mut this.modal {
@@ -1041,7 +1041,7 @@ pub(super) fn render_local_models_subpage(
                         button("local-show-in-finder", show_label, ButtonKind::Quiet, t)
                             .h(px(24.))
                             .px(px(6.))
-                            .text_size(px(12.))
+                            .text_size(crate::ui::ui_px(12.))
                             .text_color(t.text_muted)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let target = models_dir(&this.models_base_dir());
@@ -1070,7 +1070,7 @@ pub(super) fn render_local_models_subpage(
                         .gap(px(10.))
                         .child(
                             div()
-                                .text_size(px(12.5))
+                                .text_size(crate::ui::ui_px(12.5))
                                 .text_color(t.text_secondary)
                                 .child(memory_label),
                         )

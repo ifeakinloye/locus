@@ -408,7 +408,7 @@ impl LocusApp {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_size(px(12.))
+                        .text_size(crate::ui::ui_px(12.))
                         .text_color(t.text_secondary)
                         .cursor_pointer()
                         .hover(move |s| s.bg(t.hover_fill))
@@ -543,7 +543,7 @@ impl LocusApp {
                 div()
                     .flex_shrink_0()
                     .pr(px(3.))
-                    .text_size(px(11.5))
+                    .text_size(crate::ui::ui_px(11.5))
                     .text_color(t.text_secondary)
                     .child(status),
             )
@@ -573,7 +573,7 @@ impl LocusApp {
                     Input::new(&self.find_input)
                         .appearance(false)
                         .w_full()
-                        .text_size(px(12.5)),
+                        .text_size(crate::ui::ui_px(12.5)),
                 ),
             );
         if let Some(shown) = compact_shown {
@@ -726,7 +726,7 @@ impl LocusApp {
             .flex()
             .items_center()
             .gap(px(12.))
-            .text_size(px(12.5));
+            .text_size(crate::ui::ui_px(12.5));
         Some(match entry.ocr {
             Some(ocr) => {
                 let fraction = ocr.done as f32 / ocr.total.max(1) as f32;
@@ -1175,7 +1175,7 @@ fn title_layer(
             div()
                 .min_w_0()
                 .truncate()
-                .text_size(px(13.))
+                .text_size(crate::ui::ui_px(13.))
                 .font_weight(FontWeight::MEDIUM)
                 .child(title),
         )
@@ -1186,7 +1186,7 @@ fn title_layer(
                 div()
                     .flex_shrink_0()
                     .pl(px(8.))
-                    .text_size(px(12.))
+                    .text_size(crate::ui::ui_px(12.))
                     .text_color(t.text_secondary)
                     .child(format!("Page {shown} of {count}")),
             )
@@ -1205,7 +1205,7 @@ fn back_pill(page: usize, t: Palette) -> Div {
         .flex()
         .items_center()
         .gap(px(5.))
-        .text_size(px(11.5))
+        .text_size(crate::ui::ui_px(11.5))
         .child(icon(IconName::ArrowLeft, 12., t.text_secondary))
         .child(format!("Back to p. {}", page + 1))
 }

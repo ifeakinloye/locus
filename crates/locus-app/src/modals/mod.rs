@@ -656,7 +656,7 @@ impl LocusApp {
                     .justify_between()
                     .child(
                         div()
-                            .text_size(px(15.))
+                            .text_size(crate::ui::ui_px(15.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(title),
                     )
@@ -845,7 +845,7 @@ impl LocusApp {
             .flex()
             .items_center()
             .justify_center()
-            .text_size(px(16.))
+            .text_size(crate::ui::ui_px(16.))
             .cursor_pointer()
             .hover(move |s| s.bg(t.selected_fill))
             // The open popover sits where the tooltip would.
@@ -912,7 +912,7 @@ impl LocusApp {
                 Input::new(&state.name)
                     .appearance(false)
                     .w_full()
-                    .text_size(px(15.))
+                    .text_size(crate::ui::ui_px(15.))
                     .font_weight(FontWeight::SEMIBOLD),
             );
 
@@ -989,7 +989,7 @@ impl LocusApp {
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                .text_size(px(12.5))
+                .text_size(crate::ui::ui_px(12.5))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(if selected { t.text } else { t.text_secondary })
                 .when(!selected, |el| el.hover(move |s| s.text_color(t.text)))
@@ -1054,7 +1054,7 @@ impl LocusApp {
             div()
                 .py(px(16.))
                 .text_center()
-                .text_size(px(12.))
+                .text_size(crate::ui::ui_px(12.))
                 .text_color(t.text_secondary)
                 .child("No matching icons")
                 .into_any_element()
@@ -1097,7 +1097,7 @@ impl LocusApp {
                             .h(px(28.))
                             .px(px(9.))
                             .flex_shrink_0()
-                            .text_size(px(12.))
+                            .text_size(crate::ui::ui_px(12.))
                             .tooltip(tooltip("Pick from the project name and protocol"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.auto_pick_project_emoji(cx);
@@ -1126,8 +1126,8 @@ impl LocusApp {
             .gap(px(18.))
             .child(
                 div()
-                    .text_size(px(13.))
-                    .line_height(px(19.))
+                    .text_size(crate::ui::ui_px(13.))
+                    .line_height(crate::ui::ui_px(19.))
                     .child(question),
             )
             .child(confirm_in(
@@ -1176,7 +1176,7 @@ fn section(title: &'static str) -> gpui::Div {
         .flex()
         .items_center()
         .justify_between()
-        .text_size(px(13.))
+        .text_size(crate::ui::ui_px(13.))
         .font_weight(FontWeight::SEMIBOLD)
         .child(title)
 }

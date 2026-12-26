@@ -1921,13 +1921,13 @@ impl LocusApp {
             )
             .child(
                 div()
-                    .text_size(px(24.))
+                    .text_size(crate::ui::ui_px(24.))
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .child("Screen papers against your protocol"),
             )
             .child(
                 div()
-                    .text_size(px(13.5))
+                    .text_size(crate::ui::ui_px(13.5))
                     .text_color(t.text_secondary)
                     .child("Every AI suggestion links to the sentence behind it."),
             )

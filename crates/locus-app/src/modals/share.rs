@@ -234,7 +234,7 @@ impl LocusApp {
                             button("export-switch-project", "All exports", ButtonKind::Quiet, t)
                                 .h(px(24.))
                                 .px(px(8.))
-                                .text_size(px(12.))
+                                .text_size(crate::ui::ui_px(12.))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.set_share_mode(2, cx);
                                 })),
@@ -250,7 +250,7 @@ impl LocusApp {
             .flex()
             .flex_col()
             .gap(px(14.))
-            .text_size(px(12.5))
+            .text_size(crate::ui::ui_px(12.5))
             .child(body)
             .into_any_element()
     }
@@ -356,7 +356,7 @@ impl LocusApp {
                         button("export-switch-project", "All exports", ButtonKind::Quiet, t)
                             .h(px(24.))
                             .px(px(8.))
-                            .text_size(px(12.))
+                            .text_size(crate::ui::ui_px(12.))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.set_share_mode(2, cx);
                             })),
@@ -379,7 +379,7 @@ impl LocusApp {
                     .when_some(entry.paper.authors_year.clone(), |el, cite| {
                         el.child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(crate::ui::ui_px(12.))
                                 .text_color(t.text_secondary)
                                 .child(cite),
                         )
@@ -387,7 +387,7 @@ impl LocusApp {
                     .when(!has_pdf, |el| {
                         el.child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(crate::ui::ui_px(12.))
                                 .text_color(t.red)
                                 .child("No PDF file linked"),
                         )
@@ -498,7 +498,7 @@ impl LocusApp {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(12.5))
+                        .text_size(crate::ui::ui_px(12.5))
                         .text_color(t.text)
                         .child(entry.display_title().to_string()),
                 )
@@ -515,7 +515,7 @@ impl LocusApp {
                     .justify_between()
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(crate::ui::ui_px(12.))
                             .text_color(t.text_secondary)
                             .child(format!("{selected_count} selected")),
                     )
@@ -527,7 +527,7 @@ impl LocusApp {
                                 button("share-select-all", "Select all", ButtonKind::Quiet, t)
                                     .h(px(24.))
                                     .px(px(8.))
-                                    .text_size(px(12.))
+                                    .text_size(crate::ui::ui_px(12.))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         if let ActiveModal::Share(state) = &mut this.modal {
                                             state.selected_ids = all_ids.clone();
@@ -543,7 +543,7 @@ impl LocusApp {
                                 button("share-select-clear", "Clear", ButtonKind::Quiet, t)
                                     .h(px(24.))
                                     .px(px(8.))
-                                    .text_size(px(12.))
+                                    .text_size(crate::ui::ui_px(12.))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         if let ActiveModal::Share(state) = &mut this.modal {
                                             state.selected_ids.clear();
@@ -664,7 +664,7 @@ impl LocusApp {
                             )
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(crate::ui::ui_px(12.))
                                     .text_color(t.text_secondary)
                                     .child(format!(
                                         "{paper_count} {papers_word}, {linked_count} linked PDFs"
@@ -672,7 +672,7 @@ impl LocusApp {
                             )
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(crate::ui::ui_px(12.))
                                     .text_color(t.text_secondary)
                                     .child("Includes decisions.csv, evidence.csv, protocol, criteria, and PDFs."),
                             ),
@@ -738,7 +738,7 @@ impl LocusApp {
                     )
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(crate::ui::ui_px(12.))
                             .text_color(t.text_secondary)
                             .child("Decisions includes human verdicts and AI summaries. Evidence includes one row per quote and assessment."),
                     ),
@@ -808,13 +808,13 @@ impl LocusApp {
                     .justify_between()
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(crate::ui::ui_px(12.))
                             .text_color(t.text_secondary)
                             .child("For Zotero, EndNote, Rayyan, or LaTeX."),
                     )
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(crate::ui::ui_px(12.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(t.text)
                             .child(format!("{selected_count} {papers_word}")),
@@ -887,7 +887,7 @@ impl LocusApp {
                 .items_center()
                 .justify_between()
                 .py(px(4.))
-                .text_size(px(12.5))
+                .text_size(crate::ui::ui_px(12.5))
                 .child(
                     div()
                         .flex_1()
@@ -958,7 +958,7 @@ impl LocusApp {
                 parts.push(format!("{} pending", summary.pending));
             }
             div()
-                .text_size(px(12.))
+                .text_size(crate::ui::ui_px(12.))
                 .text_color(t.amber)
                 .child(format!("Incomplete screening: {}.", parts.join(", ")))
         });
@@ -1256,7 +1256,7 @@ pub(super) fn checkbox_row(
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(on_click)
         .child(checkbox_box(checked, t))
-        .child(div().text_size(px(12.5)).text_color(t.text).child(label))
+        .child(div().text_size(crate::ui::ui_px(12.5)).text_color(t.text).child(label))
         .into_any_element()
 }
 

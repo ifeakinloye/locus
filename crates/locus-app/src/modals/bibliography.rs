@@ -1219,7 +1219,7 @@ impl LocusApp {
             .flex()
             .flex_col()
             .gap(px(12.))
-            .text_size(px(12.5))
+            .text_size(crate::ui::ui_px(12.5))
             .text_color(t.text)
             .children(rows);
         if let Some(abstract_text) = &form.abstract_preview {
@@ -1237,8 +1237,8 @@ impl LocusApp {
                             .p(px(9.))
                             .rounded(px(8.))
                             .bg(t.hover_fill)
-                            .text_size(px(12.))
-                            .line_height(px(17.))
+                            .text_size(crate::ui::ui_px(12.))
+                            .line_height(crate::ui::ui_px(17.))
                             .text_color(t.text_secondary)
                             .child(abstract_text.clone()),
                     ),
@@ -1297,7 +1297,7 @@ impl LocusApp {
             .flex()
             .flex_col()
             .gap(px(12.))
-            .text_size(px(12.5))
+            .text_size(crate::ui::ui_px(12.5))
             .text_color(t.text_secondary);
         if let Some(progress) = &self.format_progress {
             return body

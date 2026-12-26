@@ -443,7 +443,7 @@ impl LocusApp {
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .text_size(px(12.5))
+                .text_size(crate::ui::ui_px(12.5))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(t.text_secondary)
                 .child(thinking_glyph("protocol-draft-thinking", 14.0, t))
@@ -546,7 +546,7 @@ impl LocusApp {
                             .appearance(false)
                             .h(px(100.))
                             .w_full()
-                            .text_size(px(12.5)),
+                            .text_size(crate::ui::ui_px(12.5)),
                     ),
                 ),
             )
@@ -573,7 +573,7 @@ impl LocusApp {
                     }))
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(crate::ui::ui_px(12.5))
                             .text_color(t.text)
                             .child("Hide AI until I decide"),
                     )
@@ -708,7 +708,7 @@ impl LocusApp {
                 .items_center()
                 .justify_center()
                 .whitespace_nowrap()
-                .text_size(px(12.))
+                .text_size(crate::ui::ui_px(12.))
                 .text_color(if active { t.text } else { t.text_secondary })
                 .cursor_pointer()
                 .when(!active, |el| el.hover(move |s| s.text_color(t.text)))
@@ -794,7 +794,7 @@ impl LocusApp {
                     .flex()
                     .items_center()
                     .gap(px(3.))
-                    .text_size(px(12.))
+                    .text_size(crate::ui::ui_px(12.))
                     .text_color(t.text)
                     .child(
                         div()
@@ -835,7 +835,7 @@ impl LocusApp {
                     .h(px(22.))
                     .px(px(7.))
                     .rounded(px(6.))
-                    .text_size(px(11.5))
+                    .text_size(crate::ui::ui_px(11.5))
                     .text_color(t.text)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.commit_criterion_option(&criterion_id, window, cx);
@@ -854,7 +854,7 @@ impl LocusApp {
                         Input::new(&row.new_option)
                             .appearance(false)
                             .w_full()
-                            .text_size(px(12.)),
+                            .text_size(crate::ui::ui_px(12.)),
                     ),
                 )
                 .children(add_btn);
@@ -895,7 +895,7 @@ impl LocusApp {
                     } else {
                         t.card_bg
                     })
-                    .text_size(px(12.))
+                    .text_size(crate::ui::ui_px(12.))
                     .text_color(if selected { t.primary_fg } else { t.text })
                     .cursor_pointer()
                     .when(!selected, |el| el.hover(move |s| s.bg(t.selected_fill)))
@@ -942,7 +942,7 @@ impl LocusApp {
                 .gap(px(6.))
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(crate::ui::ui_px(12.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(t.amber)
                         .child(format!(
@@ -951,7 +951,7 @@ impl LocusApp {
                 )
                 .child(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(crate::ui::ui_px(11.5))
                         .text_color(t.text_secondary)
                         .child("Reassign them to another criterion or mark as unspecified:"),
                 )
@@ -970,7 +970,7 @@ impl LocusApp {
                     Textarea::new(&row.description)
                         .appearance(false)
                         .w_full()
-                        .text_size(px(12.5))
+                        .text_size(crate::ui::ui_px(12.5))
                         .text_color(t.text_secondary),
                 ),
             )

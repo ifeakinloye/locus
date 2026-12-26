@@ -197,7 +197,7 @@ fn footer_link(
         .rounded(px(6.))
         .flex()
         .items_center()
-        .text_size(px(12.))
+        .text_size(crate::ui::ui_px(12.))
         .text_color(t.text_muted)
         .cursor_pointer()
         .hover(move |s| s.bg(t.hover_fill).text_color(t.text))
@@ -224,7 +224,7 @@ pub(crate) fn render_card_footer(
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_size(px(12.))
+                .text_size(crate::ui::ui_px(12.))
                 .text_color(t.text_muted)
                 .child(left),
         )
@@ -253,7 +253,7 @@ fn render_slots(
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_size(px(13.))
+                .text_size(crate::ui::ui_px(13.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(t.text)
                 .child(title.to_string()),
@@ -261,7 +261,7 @@ fn render_slots(
         .child(
             div()
                 .flex_shrink_0()
-                .text_size(px(12.5))
+                .text_size(crate::ui::ui_px(12.5))
                 .text_color(t.text_secondary)
                 .child(size_label),
         );
@@ -314,9 +314,9 @@ fn two_lines(
         .child(
             div()
                 .h(px(17.))
-                .line_height(px(17.))
+                .line_height(crate::ui::ui_px(17.))
                 .truncate()
-                .text_size(px(12.5))
+                .text_size(crate::ui::ui_px(12.5))
                 .text_color(line1_color)
                 .child(l1),
         )
@@ -324,9 +324,9 @@ fn two_lines(
             el.child(
                 div()
                     .h(px(17.))
-                    .line_height(px(17.))
+                    .line_height(crate::ui::ui_px(17.))
                     .truncate()
-                    .text_size(px(12.5))
+                    .text_size(crate::ui::ui_px(12.5))
                     .text_color(line2_color)
                     .child(l2),
             )
@@ -439,7 +439,7 @@ pub fn render_builtin_local_setup(
                                 .w(px(146.))
                                 .flex_shrink_0()
                                 .truncate()
-                                .text_size(px(13.))
+                                .text_size(crate::ui::ui_px(13.))
                                 .text_color(t.text)
                                 .child(model.name),
                         )
@@ -448,14 +448,14 @@ pub fn render_builtin_local_setup(
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
-                                .text_size(px(12.))
+                                .text_size(crate::ui::ui_px(12.))
                                 .text_color(t.text_muted)
                                 .child(reason.label()),
                         )
                         .child(
                             div()
                                 .flex_shrink_0()
-                                .text_size(px(12.))
+                                .text_size(crate::ui::ui_px(12.))
                                 .text_color(t.text_muted)
                                 .child(right_label),
                         ),
@@ -470,8 +470,8 @@ pub fn render_builtin_local_setup(
             let read_url = info.terms.map(|tm| tm.url);
             let lines = div()
                 .w_full()
-                .text_size(px(12.5))
-                .line_height(px(16.))
+                .text_size(crate::ui::ui_px(12.5))
+                .line_height(crate::ui::ui_px(16.))
                 .text_color(t.text_secondary)
                 .child(MEDGEMMA_TERMS_COPY)
                 .into_any_element();
@@ -636,13 +636,13 @@ pub fn render_builtin_local_setup(
                 .child(
                     div()
                         .h(px(17.))
-                        .line_height(px(17.))
+                        .line_height(crate::ui::ui_px(17.))
                         .w_full()
                         .flex()
                         .items_center()
                         .justify_between()
                         .gap(px(12.))
-                        .text_size(px(12.5))
+                        .text_size(crate::ui::ui_px(12.5))
                         .text_color(t.text_secondary)
                         .child(div().flex_1().min_w_0().truncate().child(meta_left))
                         .child(div().flex_shrink_0().child(pct_right)),
@@ -713,9 +713,9 @@ pub fn render_builtin_local_setup(
                 .child(
                     div()
                         .h(px(17.))
-                        .line_height(px(17.))
+                        .line_height(crate::ui::ui_px(17.))
                         .truncate()
-                        .text_size(px(12.5))
+                        .text_size(crate::ui::ui_px(12.5))
                         .text_color(t.text_secondary)
                         .child(line_text),
                 )
@@ -794,9 +794,9 @@ pub fn render_builtin_local_setup(
                 .child(
                     div()
                         .h(px(17.))
-                        .line_height(px(17.))
+                        .line_height(crate::ui::ui_px(17.))
                         .truncate()
-                        .text_size(px(12.5))
+                        .text_size(crate::ui::ui_px(12.5))
                         .text_color(t.text_secondary)
                         .child("Checking the file…"),
                 )

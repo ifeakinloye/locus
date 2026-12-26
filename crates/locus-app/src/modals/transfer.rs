@@ -192,7 +192,7 @@ impl LocusApp {
                     .items_center()
                     .gap(px(4.))
                     .pl(px(8.))
-                    .text_size(px(12.5))
+                    .text_size(crate::ui::ui_px(12.5))
                     .child(div().flex_1().child(section.label()))
                     .child(import)
                     .child(export)
@@ -274,7 +274,7 @@ impl LocusApp {
             .flex()
             .items_center()
             .gap(px(6.))
-            .text_size(px(12.5))
+            .text_size(crate::ui::ui_px(12.5))
             .child(div().flex_1().child(question))
             .child(
                 button("cancel-project-action", "Cancel", ButtonKind::Quiet, t).on_click(
@@ -489,7 +489,7 @@ impl LocusApp {
             .flex()
             .flex_col()
             .gap(px(8.))
-            .text_size(px(12.5))
+            .text_size(crate::ui::ui_px(12.5))
             .child(
                 div()
                     .flex()

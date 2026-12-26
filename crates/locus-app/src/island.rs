@@ -149,9 +149,10 @@ pub(crate) fn text_width(text: &str, size: f32, window: &Window) -> f32 {
         underline: None,
         strikethrough: None,
     };
+    let scaled_size = size * (f32::from(window.rem_size()) / 16.0);
     let line = window.text_system().shape_line(
         SharedString::from(text.to_string()),
-        px(size),
+        px(scaled_size),
         &[run],
         None,
     );
@@ -640,7 +641,7 @@ fn render_notice_row(
         .flex()
         .items_center()
         .justify_center()
-        .text_size(px(TEXT))
+        .text_size(crate::ui::ui_px(TEXT))
         .font_weight(FontWeight::MEDIUM)
         .text_color(t.island_text)
         .whitespace_nowrap()
@@ -678,7 +679,7 @@ fn render_notice_row(
                     .flex()
                     .items_center()
                     .bg(btn_bg)
-                    .text_size(px(TEXT))
+                    .text_size(crate::ui::ui_px(TEXT))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(t.island_text)
                     .child(action.label())
@@ -938,7 +939,7 @@ impl LocusApp {
             .flex()
             .items_center()
             .justify_center()
-            .text_size(px(TEXT))
+            .text_size(crate::ui::ui_px(TEXT))
             .font_weight(FontWeight::MEDIUM)
             .whitespace_nowrap()
             .child(
@@ -1005,7 +1006,7 @@ impl LocusApp {
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .text_size(px(TEXT))
+                .text_size(crate::ui::ui_px(TEXT))
                 .font_weight(FontWeight::MEDIUM)
                 .map(|el| {
                     if selected {
@@ -1017,7 +1018,7 @@ impl LocusApp {
                     }
                 })
                 .child(decision.label())
-                .child(div().text_size(px(SMALL)).opacity(0.6).child(key));
+                .child(div().text_size(crate::ui::ui_px(SMALL)).opacity(0.6).child(key));
             // While resting, these sit invisibly under the pill and must not take its clicks.
             button.when(open, |el| {
                 el.cursor_pointer()
@@ -1055,7 +1056,7 @@ impl LocusApp {
                 .flex()
                 .items_center()
                 .bg(t.island_btn)
-                .text_size(px(TEXT))
+                .text_size(crate::ui::ui_px(TEXT))
                 .font_weight(FontWeight::MEDIUM)
                 .child("Stop")
                 .when(open, |el| {
@@ -1091,7 +1092,7 @@ impl LocusApp {
                 .mr(px(READOUT_GAP))
                 .flex_shrink_0()
                 .overflow_hidden()
-                .text_size(px(TEXT))
+                .text_size(crate::ui::ui_px(TEXT))
                 .font_weight(FontWeight::MEDIUM)
                 .child(fade.between("island-status", words(status, window), status_before, false))
         });
@@ -1122,15 +1123,15 @@ impl LocusApp {
                 })
                 .child(
                     div()
-                        .text_size(px(SMALL))
-                        .line_height(px(13.))
+                        .text_size(crate::ui::ui_px(SMALL))
+                        .line_height(crate::ui::ui_px(13.))
                         .text_color(t.island_muted)
                         .child(readout.heading),
                 )
                 .child(
                     div()
-                        .text_size(px(TEXT))
-                        .line_height(px(16.))
+                        .text_size(crate::ui::ui_px(TEXT))
+                        .line_height(crate::ui::ui_px(16.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(readout.tone)
                         .child(readout.text),
@@ -1325,7 +1326,7 @@ impl LocusApp {
                     }))
                     .flex()
                     .items_center()
-                    .text_size(px(TEXT))
+                    .text_size(crate::ui::ui_px(TEXT))
                     .font_weight(FontWeight::MEDIUM)
                     .whitespace_nowrap()
                     .child(
@@ -1351,7 +1352,7 @@ impl LocusApp {
                                 .flex()
                                 .items_center()
                                 .bg(btn_bg)
-                                .text_size(px(TEXT))
+                                .text_size(crate::ui::ui_px(TEXT))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(t.island_text)
                                 .cursor_pointer()

@@ -60,7 +60,7 @@ impl LocusApp {
                 .on_click(cx.listener(|this, _, _, cx| this.choose_covidence_file(cx))),
             )
             .when_some(state.problem.clone(), |el, problem| {
-                el.child(div().text_size(px(12.)).text_color(t.red).child(problem))
+                el.child(div().text_size(crate::ui::ui_px(12.)).text_color(t.red).child(problem))
             })
             .when(total > 0, |el| {
                 let source = state
@@ -99,7 +99,7 @@ impl LocusApp {
                                 .child(
                                     div()
                                         .flex_shrink_0()
-                                        .text_size(px(12.))
+                                        .text_size(crate::ui::ui_px(12.))
                                         .text_color(t.text_secondary)
                                         .child(count),
                                 ),
@@ -110,7 +110,7 @@ impl LocusApp {
                                 .flex()
                                 .items_center()
                                 .gap(px(7.))
-                                .text_size(px(12.))
+                                .text_size(crate::ui::ui_px(12.))
                                 .child(if has_pdf {
                                     icon(IconName::Check, 12., t.green).into_any_element()
                                 } else {
@@ -128,7 +128,7 @@ impl LocusApp {
                         .when(total > PREVIEW_LIMIT, |el| {
                             el.child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .text_size(crate::ui::ui_px(11.5))
                                     .text_color(t.text_muted)
                                     .child(format!("+{} more", total - PREVIEW_LIMIT)),
                             )
@@ -163,7 +163,7 @@ impl LocusApp {
                             .items_center()
                             .justify_between()
                             .gap(px(8.))
-                            .text_size(px(12.))
+                            .text_size(crate::ui::ui_px(12.))
                             .child(
                                 div()
                                     .flex_1()
@@ -186,7 +186,7 @@ impl LocusApp {
                     )
                 })
                 .when_some(state.folder_problem.clone(), |el, problem| {
-                    el.child(div().text_size(px(12.)).text_color(t.red).child(problem))
+                    el.child(div().text_size(crate::ui::ui_px(12.)).text_color(t.red).child(problem))
                 })
         });
 
@@ -194,7 +194,7 @@ impl LocusApp {
             .flex()
             .flex_col()
             .gap(px(14.))
-            .text_size(px(12.5))
+            .text_size(crate::ui::ui_px(12.5))
             .child(step_file)
             .when_some(step_folder, |el, step| el.child(step))
             .when(total > 0, |el| {

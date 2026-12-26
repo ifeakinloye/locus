@@ -512,7 +512,7 @@ impl ColorPickerControl {
         let divider = || div().h(px(1.)).w_full().flex_shrink_0().bg(t.hover_fill);
         let row_label = |text: &'static str| {
             div()
-                .text_size(px(12.5))
+                .text_size(crate::ui::ui_px(12.5))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(t.text)
                 .child(text)
@@ -546,7 +546,7 @@ impl ColorPickerControl {
                             )
                             .child(
                                 div()
-                                    .text_size(px(13.5))
+                                    .text_size(crate::ui::ui_px(13.5))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(t.text)
                                     .child(self.target.title()),
@@ -605,7 +605,7 @@ impl ColorPickerControl {
                             .child(row_label("Strength"))
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(crate::ui::ui_px(12.))
                                     .text_color(t.text_secondary)
                                     .child(format!("{}%", strength.round() as u8)),
                             ),
@@ -638,7 +638,7 @@ impl ColorPickerControl {
                                                 .appearance(false)
                                                 .px_0()
                                                 .w_full()
-                                                .text_size(px(12.5)),
+                                                .text_size(crate::ui::ui_px(12.5)),
                                         ),
                                     ),
                             ),
@@ -646,7 +646,7 @@ impl ColorPickerControl {
                     .when(hex_invalid, |el| {
                         el.child(
                             div()
-                                .text_size(px(11.))
+                                .text_size(crate::ui::ui_px(11.))
                                 .text_color(t.red)
                                 .child("Enter 6 digits, like 5B8FC9"),
                         )
@@ -943,7 +943,7 @@ impl FontPickerControl {
                                 Input::new(&self.search)
                                     .appearance(false)
                                     .w_full()
-                                    .text_size(px(12.5)),
+                                    .text_size(crate::ui::ui_px(12.5)),
                             ),
                         ),
                 )
@@ -960,7 +960,7 @@ impl FontPickerControl {
                                     .py(px(16.))
                                     .flex()
                                     .justify_center()
-                                    .text_size(px(12.))
+                                    .text_size(crate::ui::ui_px(12.))
                                     .text_color(t.text_muted)
                                     .child("No matching fonts"),
                             )
@@ -1000,7 +1000,7 @@ impl FontPickerControl {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .text_size(px(12.5))
+                    .text_size(crate::ui::ui_px(12.5))
                     .text_color(t.text)
                     .tooltip(tooltip(trigger_tip))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -1054,7 +1054,7 @@ pub fn render_percent_slider(
                 .w(px(36.))
                 .flex()
                 .justify_end()
-                .text_size(px(12.))
+                .text_size(crate::ui::ui_px(12.))
                 .text_color(t.text_secondary)
                 .child(format!("{value}%")),
         )

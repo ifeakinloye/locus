@@ -78,6 +78,7 @@ pub struct Palette {
     // Guaranteed-opaque surfaces (for modals, drag previews, settings panes, stage)
     pub window_solid: Hsla,
     pub sidebar_solid: Hsla,
+    pub tray_solid: Hsla,
 
     // The two halves of the Settings window (over a shared frosted workspace)
     pub settings_rail_bg: Hsla,
@@ -189,6 +190,7 @@ impl Palette {
 
         let window_solid = rgb_a(s.window, 1.0);
         let sidebar_solid = rgb_a(s.sidebar, 1.0);
+        let tray_solid = rgb_a(s.tray, 1.0);
 
         let accent = rgb_a(a.fill, 1.0);
         let accent_hover = rgb_a(a.hover, 1.0);
@@ -233,6 +235,7 @@ impl Palette {
 
             window_solid,
             sidebar_solid,
+            tray_solid,
 
             settings_rail_bg: rgb_a(s.sidebar, settings_rail_alpha),
             settings_pane_bg: rgb_a(s.window, settings_pane_alpha),

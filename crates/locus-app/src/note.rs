@@ -110,7 +110,7 @@ impl LocusApp {
                         Textarea::new(&editor.input)
                             .appearance(false)
                             .w_full()
-                            .text_size(px(12.5)),
+                            .text_size(crate::ui::ui_px(12.5)),
                     ),
                 )
                 .into_any_element();
@@ -138,8 +138,8 @@ impl LocusApp {
                         .on_click(edit)
                         .child(
                             div()
-                                .text_size(px(12.5))
-                                .line_height(px(18.))
+                                .text_size(crate::ui::ui_px(12.5))
+                                .line_height(crate::ui::ui_px(18.))
                                 .text_color(t.text_secondary)
                                 .line_clamp(4)
                                 .child(note.clone()),

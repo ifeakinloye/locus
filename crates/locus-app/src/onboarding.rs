@@ -681,8 +681,8 @@ fn heading(
         .gap(px(8.))
         .child(
             div()
-                .text_size(px(28.))
-                .line_height(px(34.))
+                .text_size(crate::ui::ui_px(28.))
+                .line_height(crate::ui::ui_px(34.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(title),
         )
@@ -691,8 +691,8 @@ fn heading(
                 div()
                     .max_w(px(480.))
                     .text_center()
-                    .text_size(px(14.))
-                    .line_height(px(20.))
+                    .text_size(crate::ui::ui_px(14.))
+                    .line_height(crate::ui::ui_px(20.))
                     .text_color(t.text_secondary)
                     .child(lede),
             )
@@ -1681,7 +1681,7 @@ impl LocusApp {
         let opacity = m.poses[1].opacity;
         Some(
             div()
-                .text_size(px(12.))
+                .text_size(crate::ui::ui_px(12.))
                 .text_color(t.red)
                 .opacity(opacity)
                 .child(message),
@@ -1791,8 +1791,8 @@ impl LocusApp {
                         .child(
                             div()
                                 .truncate()
-                                .text_size(px(13.5))
-                                .line_height(px(18.))
+                                .text_size(crate::ui::ui_px(13.5))
+                                .line_height(crate::ui::ui_px(18.))
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(folder_name(&path)),
                         )
@@ -1800,8 +1800,8 @@ impl LocusApp {
                             div()
                                 .id("ob-folder-path")
                                 .truncate()
-                                .text_size(px(12.))
-                                .line_height(px(16.))
+                                .text_size(crate::ui::ui_px(12.))
+                                .line_height(crate::ui::ui_px(16.))
                                 .text_color(t.text_muted)
                                 .tooltip(tooltip_always(path.display().to_string()))
                                 .child(display_folder_path(&path)),
@@ -1865,7 +1865,7 @@ impl LocusApp {
                             .child(
                                 div()
                                     .flex_shrink_0()
-                                    .text_size(px(12.))
+                                    .text_size(crate::ui::ui_px(12.))
                                     .text_color(t.text_muted)
                                     .child("Inside"),
                             )
@@ -1875,7 +1875,7 @@ impl LocusApp {
                                     .flex_1()
                                     .min_w_0()
                                     .truncate()
-                                    .text_size(px(12.))
+                                    .text_size(crate::ui::ui_px(12.))
                                     .text_color(t.text_secondary)
                                     .tooltip(tooltip_always(parent_full))
                                     .child(parent_display),
@@ -1884,7 +1884,7 @@ impl LocusApp {
                                 button("ob-change-parent", "Change…", ButtonKind::Quiet, t)
                                     .h(px(24.))
                                     .px(px(8.))
-                                    .text_size(px(12.))
+                                    .text_size(crate::ui::ui_px(12.))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.choose_onboarding_parent(cx);
                                     })),
@@ -1960,7 +1960,7 @@ impl LocusApp {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(12.5))
+                    .text_size(crate::ui::ui_px(12.5))
                     .text_color(status_color)
                     .child(footer_text),
             )
@@ -2034,7 +2034,7 @@ impl LocusApp {
                 .w(px(240.))
                 .h(px(36.))
                 .rounded(px(10.))
-                .text_size(px(13.5))
+                .text_size(crate::ui::ui_px(13.5))
         };
         let demo = self.scripted_chat;
         let create = if demo { 2 } else { 1 };
@@ -2157,7 +2157,7 @@ impl gpui::RenderOnce for FolderViewSwitcher {
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(px(12.))
+                .text_size(crate::ui::ui_px(12.))
                 .text_color(if active { t.text } else { t.text_secondary })
                 .cursor_pointer()
                 .when(!active, |el| el.hover(move |s| s.text_color(t.text)))

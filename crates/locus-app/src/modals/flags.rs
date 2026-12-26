@@ -305,7 +305,7 @@ fn polarity_segments(
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(px(12.))
+                .text_size(crate::ui::ui_px(12.))
                 .text_color(if active { tone } else { t.text_secondary })
                 .cursor_pointer()
                 .when(!active, |el| el.hover(move |s| s.text_color(t.text)))
@@ -347,12 +347,12 @@ fn keyword_guide(t: Palette) -> gpui::Div {
         .flex()
         .flex_col()
         .gap(px(3.))
-        .text_size(px(12.))
-        .line_height(px(17.))
+        .text_size(crate::ui::ui_px(12.))
+        .line_height(crate::ui::ui_px(17.))
         .text_color(t.text_secondary)
         .child(
             div()
-                .text_size(px(12.5))
+                .text_size(crate::ui::ui_px(12.5))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(t.text)
                 .child("How to add keywords"),
@@ -930,7 +930,7 @@ impl LocusApp {
                     .flex()
                     .items_center()
                     .gap(px(5.))
-                    .text_size(px(12.))
+                    .text_size(crate::ui::ui_px(12.))
                     .text_color(t.text)
                     .cursor_pointer()
                     .hover(move |s| s.bg(t.hover_fill))
@@ -965,7 +965,7 @@ impl LocusApp {
                         .gap(px(6.))
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(crate::ui::ui_px(12.))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(t.text)
                                 .child(format!("{selected_count} selected")),
@@ -973,7 +973,7 @@ impl LocusApp {
                         .child(
                             div()
                                 .pl(px(4.))
-                                .text_size(px(12.))
+                                .text_size(crate::ui::ui_px(12.))
                                 .text_color(t.text_muted)
                                 .child("Move to"),
                         )
@@ -988,7 +988,7 @@ impl LocusApp {
                             button("flags-bulk-delete", "Delete", ButtonKind::Destructive, t)
                                 .h(px(24.))
                                 .px(px(8.))
-                                .text_size(px(12.))
+                                .text_size(crate::ui::ui_px(12.))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.delete_selected_flags(cx);
                                 })),
@@ -997,7 +997,7 @@ impl LocusApp {
                             button("flags-clear-selection", "Clear", ButtonKind::Quiet, t)
                                 .h(px(24.))
                                 .px(px(8.))
-                                .text_size(px(12.))
+                                .text_size(crate::ui::ui_px(12.))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     if let ActiveModal::Project(state) = &mut this.modal {
                                         state.flags.selected_ids.clear();
@@ -1035,7 +1035,7 @@ impl LocusApp {
                     div()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(12.))
+                        .text_size(crate::ui::ui_px(12.))
                         .text_color(t.text_secondary)
                         .child(form.status.clone().unwrap_or_default()),
                 )
@@ -1044,7 +1044,7 @@ impl LocusApp {
                         button("flags-undo", "Undo", ButtonKind::Quiet, t)
                             .h(px(24.))
                             .px(px(8.))
-                            .text_size(px(12.))
+                            .text_size(crate::ui::ui_px(12.))
                             .on_click(cx.listener(|this, _, _, cx| this.undo_flag_change(cx))),
                     )
                 })
@@ -1125,7 +1125,7 @@ impl LocusApp {
                             .child(dot(7., tone))
                             .child(
                                 div()
-                                    .text_size(px(12.5))
+                                    .text_size(crate::ui::ui_px(12.5))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(if is_drop_target { tone } else { t.text })
                                     .child(polarity_label(polarity)),
@@ -1205,7 +1205,7 @@ impl LocusApp {
                     .when(is_drop_target, |el| {
                         el.child(
                             div()
-                                .text_size(px(11.5))
+                                .text_size(crate::ui::ui_px(11.5))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(tone)
                                 .child("Drop here"),
@@ -1215,7 +1215,7 @@ impl LocusApp {
             .child(if chips.is_empty() {
                 div()
                     .py(px(4.))
-                    .text_size(px(12.))
+                    .text_size(crate::ui::ui_px(12.))
                     .text_color(if is_drop_target { tone } else { t.text_muted })
                     .child(if is_dragging_other {
                         "Drop keywords here"
@@ -1275,7 +1275,7 @@ impl LocusApp {
             .flex()
             .items_center()
             .gap(px(5.))
-            .text_size(px(12.5))
+            .text_size(crate::ui::ui_px(12.5))
             .text_color(if selected { tone } else { t.text })
             .cursor_grab()
             .when(!flag.enabled, |el| el.opacity(0.55))
@@ -1359,7 +1359,7 @@ impl LocusApp {
             .flex()
             .items_center()
             .gap(px(6.))
-            .text_size(px(12.5))
+            .text_size(crate::ui::ui_px(12.5))
             .font_weight(FontWeight::MEDIUM)
             .text_color(t.text)
             .child(dot(7., lead_tone))
@@ -1372,7 +1372,7 @@ impl LocusApp {
                         .px(px(5.5))
                         .rounded_full()
                         .bg(lead_soft)
-                        .text_size(px(11.))
+                        .text_size(crate::ui::ui_px(11.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(lead_tone)
                         .flex()

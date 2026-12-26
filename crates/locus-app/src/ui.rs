@@ -20,6 +20,14 @@ use image::{Frame, RgbaImage};
 
 use crate::theme::Palette;
 
+/// Text and line-height size expressed in `rems` so `window.set_rem_size(...)`
+/// (Cmd+/Cmd- on macOS, Ctrl+/Ctrl- on Windows) scales UI typography smoothly everywhere.
+/// At the default 16px rem size (100%), `ui_px(12.5)` resolves to exactly `12.5px`.
+#[inline]
+pub fn ui_px(px_at_100: f32) -> gpui::Rems {
+    gpui::rems(px_at_100 / 16.0)
+}
+
 icon_assets!(
     ExtraIcons,
     [
@@ -189,7 +197,7 @@ pub fn render_project_symbol(symbol: Option<&str>, size: f32, color: Hsla) -> Op
         let name = project_symbol_icon(symbol).unwrap_or(IconName::BookOpen);
         slot.child(icon(name, size, color))
     } else {
-        slot.text_size(px(size))
+        slot.text_size(crate::ui::ui_px(size))
             .text_color(color)
             .child(SharedString::from(symbol.to_string()))
     };
@@ -501,7 +509,7 @@ pub fn tooltip(
         }
         Tooltip::new(text.clone())
             .max_w(px(TOOLTIP_W))
-            .text_size(px(12.))
+            .text_size(crate::ui::ui_px(12.))
             .build(window, cx)
     }
 }
@@ -514,7 +522,7 @@ pub fn tooltip_always(
     move |window, cx| {
         Tooltip::new(text.clone())
             .max_w(px(TOOLTIP_W))
-            .text_size(px(12.))
+            .text_size(crate::ui::ui_px(12.))
             .build(window, cx)
     }
 }
@@ -552,7 +560,7 @@ pub fn command_tooltip_as(
                 .child(div().text_color(t.text_muted).child(shortcut.clone()))
         })
         .max_w(px(TOOLTIP_W))
-        .text_size(px(12.))
+        .text_size(crate::ui::ui_px(12.))
         .build(window, cx)
     }
 }
@@ -605,7 +613,7 @@ pub fn quote_tooltip(
                 .flex()
                 .flex_col()
                 .gap(px(4.))
-                .child(div().line_height(px(17.)).child(quote.clone()))
+                .child(div().line_height(crate::ui::ui_px(17.)).child(quote.clone()))
                 .child(
                     div()
                         .text_color(t.text_secondary)
@@ -613,7 +621,7 @@ pub fn quote_tooltip(
                 )
         })
         .max_w(px(TOOLTIP_W))
-        .text_size(px(12.))
+        .text_size(crate::ui::ui_px(12.))
         .build(window, cx)
     }
 }
@@ -692,7 +700,7 @@ pub fn button_enabled(
         .rounded(px(8.))
         .bg(bg)
         .text_color(fg)
-        .text_size(px(12.5))
+        .text_size(crate::ui::ui_px(12.5))
         .font_weight(FontWeight::MEDIUM)
         .flex()
         .items_center()
@@ -750,7 +758,7 @@ pub fn add_button(id: impl Into<ElementId>, label: &'static str, t: Palette) -> 
         .flex()
         .items_center()
         .gap(px(6.))
-        .text_size(px(12.5))
+        .text_size(crate::ui::ui_px(12.5))
         .text_color(t.text_secondary)
         .cursor_pointer()
         .hover(move |s| s.bg(t.hover_fill))
@@ -790,7 +798,7 @@ pub fn segment(
         .flex()
         .items_center()
         .justify_center()
-        .text_size(px(12.))
+        .text_size(crate::ui::ui_px(12.))
         .cursor_pointer()
         .map(|el| {
             if selected {
@@ -826,7 +834,7 @@ pub fn field(t: Palette) -> Div {
         .bg(t.hover_fill)
         .flex()
         .items_center()
-        .text_size(px(12.5))
+        .text_size(crate::ui::ui_px(12.5))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
 }
 
@@ -835,7 +843,7 @@ pub fn text_field(state: &Entity<InputState>, t: Palette) -> Div {
         Input::new(state)
             .appearance(false)
             .w_full()
-            .text_size(px(12.5)),
+            .text_size(crate::ui::ui_px(12.5)),
     )
 }
 
@@ -864,7 +872,7 @@ pub fn menu_item(
         .flex()
         .items_center()
         .gap(px(9.))
-        .text_size(px(12.5))
+        .text_size(crate::ui::ui_px(12.5))
         .text_color(t.text)
         .cursor_pointer()
         .hover(move |s| s.bg(t.hover_fill))
@@ -887,7 +895,7 @@ pub fn menu_choice(
         .flex()
         .items_center()
         .gap(px(8.))
-        .text_size(px(12.5))
+        .text_size(crate::ui::ui_px(12.5))
         .text_color(t.text)
         .cursor_pointer()
         .hover(move |s| s.bg(t.hover_fill))
@@ -1164,7 +1172,7 @@ pub fn empty_state(
         .gap(px(6.))
         .child(
             div()
-                .text_size(px(15.))
+                .text_size(crate::ui::ui_px(15.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(t.text)
                 .child(title.into()),
@@ -1174,8 +1182,8 @@ pub fn empty_state(
                 div()
                     .max_w(px(340.))
                     .text_center()
-                    .text_size(px(12.5))
-                    .line_height(px(18.))
+                    .text_size(crate::ui::ui_px(12.5))
+                    .line_height(crate::ui::ui_px(18.))
                     .text_color(t.text_secondary)
                     .child(detail),
             )

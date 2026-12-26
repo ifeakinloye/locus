@@ -51,12 +51,15 @@ const REOPEN_FROM: f32 = 22.0;
 const SETTLE_DROP: f32 = 20.0;
 /// The room a section keeps above itself at rest, for the hairline that sets it apart.
 pub const DIVIDER_H: f32 = 8.0;
-/// How far down from its top edge a scrolled list dissolves into the sidebar.
-pub(crate) const TOP_FADE_H: f32 = 18.0;
-/// How far up from its bottom edge the list fades out.
-pub(crate) const FADE_H: f32 = 22.0;
-/// Room after the last row, so that it can scroll clear of the fade.
-const LIST_TRAIL: f32 = 18.0;
+/// How far down from its top edge a scrolled list dissolves into the sidebar (solid mode).
+pub(crate) const TOP_FADE_H: f32 = 28.0;
+/// How far up from its bottom edge the list fades out (solid mode).
+pub(crate) const FADE_H: f32 = 36.0;
+/// Dissolve reach for per-line opacity fading in Liquid Glass mode.
+const GLASS_TOP_FADE_H: f32 = 44.0;
+const GLASS_BOTTOM_FADE_H: f32 = 68.0;
+/// Room after the last row, so that it can scroll clear of the bottom fade.
+const LIST_TRAIL: f32 = 20.0;
 /// The size of a hovered row's buttons and of their icons.
 const ROW_ACTION: f32 = 18.0;
 const ROW_ACTION_ICON: f32 = 11.0;
@@ -67,8 +70,10 @@ const BULK_LABEL_MIN_W: f32 = 316.0;
 const BULK_COUNT_MIN_W: f32 = 264.0;
 /// The room between the footer's parts.
 const FOOT_GAP: f32 = 8.0;
-/// The room above the footer's first part, once it has one.
+/// Breathing room above the first stacked footer card (batch, formatting, bulk selection).
 const FOOT_LEAD: f32 = 6.0;
+/// Breathing room between the paper list and the single-line bottom utility bar at rest.
+const FOOT_REST_LEAD: f32 = 12.0;
 const BATCH_PREVIEW_H: f32 = 68.0;
 const POWER_NOTE_H: f32 = 18.0;
 const POWER_NOTE_GAP: f32 = 4.0;
@@ -156,21 +161,22 @@ impl LocusApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let scroll_top = self.list_state.logical_scroll_top();
-        let top_fade_strength = if scroll_top.item_ix > 0 {
-            1.0
-        } else {
-            (f32::from(scroll_top.offset_in_item) / 14.0).clamp(0.0, 1.0)
-        };
+        if !self.list_rows.is_empty()
+            && f32::from(self.list_state.viewport_bounds().size.height) <= 1.0
+        {
+            // Ask for one follow-up frame once the list has laid out so edge fades see real bounds.
+            window.request_animation_frame();
+        }
+        let (top_fade_strength, bottom_fade_strength) = self.sidebar_edge_fades();
         let list = div()
             .flex_1()
             .min_h_0()
             .relative()
             .flex()
             .flex_col()
-            .child(self.render_paper_list(t, cx))
+            .child(self.render_paper_list(top_fade_strength, bottom_fade_strength, t, cx))
             .children((top_fade_strength > 0.01).then(|| list_top_fade(t, top_fade_strength)))
-            .child(list_fade(t))
+            .children((bottom_fade_strength > 0.01).then(|| list_fade(t, bottom_fade_strength)))
             // Drawn over the fade, as a heading can wait at the bottom edge.
             .children(self.render_drop_heads(t));
         let pages = div()
@@ -271,8 +277,9 @@ impl LocusApp {
             } else {
                 Vec::new()
             };
-            let height = row_height_for_width(density, &row.title, self.drawn_sidebar_w);
-            let two_lines = density == 0 && height >= 58.0;
+            let scale = self.ui_text_scale();
+            let height = row_height_scaled(density, &row.title, self.drawn_sidebar_w, scale);
+            let two_lines = density == 0 && height >= (58.0 * scale);
             div()
                 .flex_shrink_0()
                 .when(after_pinned, |el| el.child(section_rule(true, t)))
@@ -283,7 +290,7 @@ impl LocusApp {
                             .px(px(6.))
                             .rounded(px(8.))
                             .overflow_hidden()
-                            .when(row.selected, |el| el.bg(t.selected_fill))
+                            .when(row.selected, |el| el.bg(selected_row_fill(t)))
                             .child(row_content(
                                 density,
                                 two_lines,
@@ -300,6 +307,7 @@ impl LocusApp {
                                 row.authors_year.clone(),
                                 row.title.clone(),
                                 trailing,
+                                RowEdgeFade::FULL,
                                 t,
                             )),
                     ),
@@ -328,7 +336,7 @@ impl LocusApp {
                             .child(settled_header(peek.settled_count, false, t)),
                     )
                 })
-                .child(list_fade(t)),
+                .child(list_fade(t, 1.0)),
         )
     }
 
@@ -644,7 +652,7 @@ impl LocusApp {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .text_size(px(12.5))
+                    .text_size(crate::ui::ui_px(12.5))
                     .text_color(t.text)
                     .cursor_pointer()
                     .hover(move |s| s.bg(t.hover_fill))
@@ -664,7 +672,7 @@ impl LocusApp {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .text_size(px(12.5))
+                    .text_size(crate::ui::ui_px(12.5))
                     .text_color(t.text)
                     .cursor_pointer()
                     .hover(move |s| s.bg(t.hover_fill))
@@ -744,7 +752,7 @@ impl LocusApp {
                         Input::new(&self.title_input)
                             .appearance(false)
                             .w_full()
-                            .text_size(px(12.5)),
+                            .text_size(crate::ui::ui_px(12.5)),
                     ),
             )
             .when(!self.title_filter.is_empty(), |el| {
@@ -1072,7 +1080,40 @@ impl LocusApp {
         }
     }
 
-    fn render_paper_list(&self, t: Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn sidebar_edge_fades(&self) -> (f32, f32) {
+        if self.list_rows.is_empty() {
+            return (0.0, 0.0);
+        }
+        let scroll_top = self.list_state.logical_scroll_top();
+        let top = if scroll_top.item_ix > 0 {
+            1.0
+        } else {
+            (f32::from(scroll_top.offset_in_item) / 20.0).clamp(0.0, 1.0)
+        };
+        let max_y = f32::from(self.list_state.max_offset_for_scrollbar().y).max(0.0);
+        let scrolled_y = (-f32::from(self.list_state.scroll_px_offset_for_scrollbar().y)).max(0.0);
+        let remaining_below = (max_y - scrolled_y).max(0.0);
+        let bottom = if remaining_below > 0.5 {
+            (remaining_below / 20.0).clamp(0.0, 1.0)
+        } else if self
+            .list_state
+            .item_is_below_viewport(self.list_rows.len() - 1)
+            == Some(true)
+        {
+            1.0
+        } else {
+            0.0
+        };
+        (top, bottom)
+    }
+
+    fn render_paper_list(
+        &self,
+        top_fade_strength: f32,
+        bottom_fade_strength: f32,
+        t: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         if self.list_rows.is_empty() {
             let has_papers = self
                 .workspace
@@ -1083,10 +1124,10 @@ impl LocusApp {
             }
             return empty_list_note("No papers match", t).into_any_element();
         }
-        let glass_opacities: std::sync::Arc<Vec<f32>> = if t.glass_active {
+        let glass_fades: std::sync::Arc<Vec<RowEdgeFade>> = if t.glass_active {
             std::sync::Arc::new(
                 (0..self.list_rows.len())
-                    .map(|ix| self.glass_row_opacity(ix))
+                    .map(|ix| self.glass_row_edge_fade(ix, top_fade_strength, bottom_fade_strength))
                     .collect(),
             )
         } else {
@@ -1095,8 +1136,8 @@ impl LocusApp {
         list(
             self.list_state.clone(),
             cx.processor(move |this, ix, window, cx| {
-                let opacity = glass_opacities.get(ix).copied().unwrap_or(1.0);
-                this.render_list_row(ix, opacity, t, window, cx)
+                let fade = glass_fades.get(ix).copied().unwrap_or(RowEdgeFade::FULL);
+                this.render_list_row(ix, fade, t, window, cx)
             }),
         )
         .size_full()
@@ -1106,7 +1147,7 @@ impl LocusApp {
     fn render_list_row(
         &self,
         ix: usize,
-        glass_opacity: f32,
+        edge_fade: RowEdgeFade,
         t: Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -1115,12 +1156,16 @@ impl LocusApp {
             return div().into_any_element();
         };
         let drawn = match row {
-            ListRow::Paper(idx) => self.render_paper_row(ix, idx, t, window, cx),
-            ListRow::SettledHeader(count) => self.render_settled_header(ix, count, t, window, cx),
+            ListRow::Paper(idx) => self.render_paper_row(ix, idx, edge_fade, t, window, cx),
+            ListRow::SettledHeader(count) => div()
+                .when(edge_fade.surface < 0.999, |el| el.opacity(edge_fade.surface))
+                .child(self.render_settled_header(ix, count, t, window, cx))
+                .into_any_element(),
             ListRow::More(count) => div()
                 .px(px(2.))
                 .py(px(2.))
                 .flex()
+                .when(edge_fade.surface < 0.999, |el| el.opacity(edge_fade.surface))
                 .child(
                     button(
                         "show-more",
@@ -1148,7 +1193,6 @@ impl LocusApp {
         div()
             .relative()
             .when(ix + 1 == self.list_rows.len(), |el| el.pb(px(LIST_TRAIL)))
-            .when(glass_opacity < 0.999, |el| el.opacity(glass_opacity))
             .child(drawn)
             .with_spring(
                 SharedString::from(format!("flow-{}-{key}", self.glide.generation)),
@@ -1160,41 +1204,47 @@ impl LocusApp {
             .into_any_element()
     }
 
-    /// In Liquid Glass mode, dissolve rows softly by opacity as they cross the top or bottom edge
-    /// instead of painting an opaque gradient band over the translucent sidebar.
-    fn glass_row_opacity(&self, ix: usize) -> f32 {
+    /// In Liquid Glass mode, dissolve each band of a row (meta line, title block, and surface)
+    /// smoothly to 0% opacity as it crosses the top or bottom viewport edge, instead of painting
+    /// an opaque gradient band over the translucent sidebar.
+    fn glass_row_edge_fade(
+        &self,
+        ix: usize,
+        top_strength: f32,
+        bottom_strength: f32,
+    ) -> RowEdgeFade {
+        if top_strength <= 0.01 && bottom_strength <= 0.01 {
+            return RowEdgeFade::FULL;
+        }
         let Some(bounds) = self.list_state.bounds_for_item(ix) else {
-            return 1.0;
+            return RowEdgeFade::FULL;
         };
         let vp = self.list_state.viewport_bounds();
         let vp_h = f32::from(vp.size.height);
         if vp_h <= 1.0 {
-            return 1.0;
+            return RowEdgeFade::FULL;
         }
         let item_top = f32::from(bounds.top());
         let item_bottom = f32::from(bounds.bottom());
         let vp_top = f32::from(vp.top());
         let vp_bottom = f32::from(vp.bottom());
 
-        let scroll_top = self.list_state.logical_scroll_top();
-        let scrolled_top =
-            scroll_top.item_ix > 0 || f32::from(scroll_top.offset_in_item) > 1.0;
+        let y_meta = (item_top + 13.0).min(item_bottom);
+        let y_title_top = (item_top + 38.0).min(item_bottom);
+        let y_title_bot = (item_bottom - 18.0).max(item_top);
+        let y_mid = 0.5 * (item_top + item_bottom);
 
-        let top_factor = if scrolled_top && item_top < vp_top + TOP_FADE_H {
-            let visible_past_top = (item_bottom - vp_top).max(0.0);
-            let span = f32::from(bounds.size.height).clamp(1.0, TOP_FADE_H * 2.0);
-            (visible_past_top / span).clamp(0.18, 1.0)
-        } else {
-            1.0
-        };
-        let bottom_factor = if item_bottom > vp_bottom - FADE_H {
-            let visible_above_bottom = (vp_bottom - item_top).max(0.0);
-            let span = f32::from(bounds.size.height).clamp(1.0, FADE_H * 2.0);
-            (visible_above_bottom / span).clamp(0.18, 1.0)
-        } else {
-            1.0
-        };
-        top_factor.min(bottom_factor)
+        let meta = dissolve_at_y(y_meta, vp_top, vp_bottom, top_strength, bottom_strength);
+        let title_top = dissolve_at_y(y_title_top, vp_top, vp_bottom, top_strength, 0.0);
+        let title_bot = dissolve_at_y(y_title_bot, vp_top, vp_bottom, 0.0, bottom_strength);
+        let title = title_top.min(title_bot);
+        let surface = dissolve_at_y(y_mid, vp_top, vp_bottom, top_strength, bottom_strength);
+
+        RowEdgeFade {
+            surface,
+            meta,
+            title,
+        }
     }
 
     pub fn toggle_settled_section(&mut self, cx: &mut Context<Self>) {
@@ -1268,7 +1318,7 @@ impl LocusApp {
                                 .px(px(7.))
                                 .rounded_full()
                                 .bg(t.selected_fill)
-                                .text_size(px(11.))
+                                .text_size(crate::ui::ui_px(11.))
                                 .child(self.settled_filter.label()),
                         )
                     })
@@ -1327,10 +1377,11 @@ impl LocusApp {
             .map_while(|(at, &row)| match row {
                 ListRow::Paper(i) => {
                     let paper = &ws.papers[i];
-                    let height = row_height_for_width(
+                    let height = row_height_scaled(
                         self.row_density,
                         paper.display_title(),
                         self.drawn_sidebar_w,
+                        self.ui_text_scale(),
                     ) + 1.0;
                     Some((at, height, paper.paper.pinned))
                 }
@@ -1450,6 +1501,7 @@ impl LocusApp {
         &self,
         slot: usize,
         idx: usize,
+        edge_fade: RowEdgeFade,
         t: Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -1483,8 +1535,9 @@ impl LocusApp {
             self.row_density
         };
         let title = entry.display_title().to_string();
-        let height = row_height_for_width(density, &title, self.drawn_sidebar_w);
-        let two_lines = density == 0 && height >= 58.0;
+        let scale = self.ui_text_scale();
+        let height = row_height_scaled(density, &title, self.drawn_sidebar_w, scale);
+        let two_lines = density == 0 && height >= (58.0 * scale);
         // Settled rows are below every active one, so these mean nothing to them.
         let active = self
             .list_rows
@@ -1559,7 +1612,7 @@ impl LocusApp {
             trailing.push(
                 div()
                     .flex_shrink_0()
-                    .text_size(px(11.))
+                    .text_size(crate::ui::ui_px(11.))
                     .text_color(t.text_muted)
                     .child("File missing")
                     .into_any_element(),
@@ -1578,6 +1631,7 @@ impl LocusApp {
             row_lead_with_revealed(entry, ws, &self.accounts.models, &self.revealed_ai_papers),
             title,
             trailing,
+            edge_fade,
             t,
         );
         let content = if let Some(start) = entry.renamed_at.filter(|_| !cx.reduce_motion()) {
@@ -1703,9 +1757,10 @@ impl LocusApp {
                     // Tonal Selection Style B fill sits cleanly behind the row.
                     el
                 } else if selected {
-                    el.bg(t.selected_fill)
+                    el.bg(selected_row_fill(t).opacity(edge_fade.surface))
                 } else {
-                    el.hover(move |s| s.bg(t.hover_fill))
+                    let hover = t.hover_fill.opacity(edge_fade.surface);
+                    el.hover(move |s| s.bg(hover))
                 }
             })
             .on_hover(cx.listener(move |this, over: &bool, _, cx| {
@@ -1833,7 +1888,7 @@ impl LocusApp {
                 .items_center()
                 .justify_center()
                 .gap(px(3.))
-                .text_size(px(11.))
+                .text_size(crate::ui::ui_px(11.))
                 .text_color(t.text_secondary)
                 .cursor_pointer()
                 .hover(move |s| s.bg(t.selected_fill).text_color(t.text))
@@ -2065,7 +2120,7 @@ impl LocusApp {
                         .flex()
                         .items_center()
                         .gap(px(8.))
-                        .text_size(px(12.5))
+                        .text_size(crate::ui::ui_px(12.5))
                         .cursor_pointer()
                         .hover(move |s| s.bg(t.hover_fill))
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -2156,7 +2211,11 @@ impl LocusApp {
             .flex_col()
             .child(div().flex_shrink_0().with_spring(
                 "footer-lead",
-                SpringAnimation::new(footer_spring()).to(if working { FOOT_LEAD } else { 0.0 }),
+                SpringAnimation::new(footer_spring()).to(if working {
+                    FOOT_LEAD
+                } else {
+                    FOOT_REST_LEAD
+                }),
                 |el, height: f32| el.h(px(height.max(0.0))),
             ))
             .children(batch.map(part))
@@ -2222,7 +2281,7 @@ impl LocusApp {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(11.5))
+                            .text_size(crate::ui::ui_px(11.5))
                             .text_color(t.text_secondary)
                             .child(format!("Formatting {done} of {total}")),
                     )
@@ -2231,7 +2290,7 @@ impl LocusApp {
                             .flex_shrink_0()
                             .h(px(20.))
                             .px(px(6.))
-                            .text_size(px(11.))
+                            .text_size(crate::ui::ui_px(11.))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.stop_formatting(cx);
                             })),
@@ -2403,15 +2462,15 @@ impl LocusApp {
 
         let heading = |text: String| {
             div()
-                .text_size(px(13.))
+                .text_size(crate::ui::ui_px(13.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(t.text)
                 .child(text)
         };
         let message = |text: String, color: Hsla| {
             div()
-                .text_size(px(12.))
-                .line_height(px(16.))
+                .text_size(crate::ui::ui_px(12.))
+                .line_height(crate::ui::ui_px(16.))
                 .text_color(color)
                 .child(text)
         };
@@ -2447,7 +2506,7 @@ impl LocusApp {
         let progress = |bar: Div, label: String| {
             div().flex().flex_col().gap(px(6.)).child(bar).child(
                 div()
-                    .text_size(px(11.5))
+                    .text_size(crate::ui::ui_px(11.5))
                     .text_color(t.text_muted)
                     .child(label),
             )
@@ -2478,14 +2537,14 @@ impl LocusApp {
                             .justify_between()
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(crate::ui::ui_px(12.))
                                     .text_color(t.text_secondary)
                                     .child(status),
                             )
                             .when_some(checked, |el, at| {
                                 el.child(
                                     div()
-                                        .text_size(px(11.5))
+                                        .text_size(crate::ui::ui_px(11.5))
                                         .text_color(t.text_muted)
                                         .child(format_checked_age(at, now_epoch_secs())),
                                 )
@@ -2637,7 +2696,7 @@ impl LocusApp {
                     )
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(crate::ui::ui_px(12.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(t.text)
                             .child(format!("Restarting into Locus {}\u{2026}", release.version)),
@@ -2807,7 +2866,7 @@ impl LocusApp {
             button("bulk-settle", settle_label, ButtonKind::Secondary, t)
                 .h(px(24.))
                 .px(px(8.))
-                .text_size(px(11.5))
+                .text_size(crate::ui::ui_px(11.5))
                 .tooltip(tooltip(settle_tip))
                 .on_click(cx.listener(|this, _, _, cx| this.bulk_settle_selected(cx)))
                 .into_any_element()
@@ -2832,7 +2891,7 @@ impl LocusApp {
                     .min_w_0()
                     .pl(px(3.))
                     .truncate()
-                    .text_size(px(12.))
+                    .text_size(crate::ui::ui_px(12.))
                     .font_weight(FontWeight::MEDIUM)
                     .child(count),
             )
@@ -2902,7 +2961,7 @@ impl LocusApp {
                 .gap(px(PREVIEW_CARD_GAP))
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(crate::ui::ui_px(12.))
                         .text_color(t.text)
                         .truncate()
                         .child(estimate.summary()),
@@ -2919,7 +2978,7 @@ impl LocusApp {
                             button("batch-preview-start", "Start", ButtonKind::Primary, t)
                                 .h(px(24.))
                                 .px(px(10.))
-                                .text_size(px(12.))
+                                .text_size(crate::ui::ui_px(12.))
                                 .on_click(
                                     cx.listener(|this, _, _, cx| this.confirm_pending_batch(cx)),
                                 ),
@@ -2928,7 +2987,7 @@ impl LocusApp {
                             button("batch-preview-cancel", "Cancel", ButtonKind::Quiet, t)
                                 .h(px(24.))
                                 .px(px(8.))
-                                .text_size(px(12.))
+                                .text_size(crate::ui::ui_px(12.))
                                 .on_click(
                                     cx.listener(|this, _, _, cx| this.cancel_pending_batch(cx)),
                                 ),
@@ -2958,7 +3017,7 @@ impl LocusApp {
         )
         .h(px(24.))
         .px(px(8.))
-        .text_size(px(11.5))
+        .text_size(crate::ui::ui_px(11.5))
         .when(narrow, |el| {
             el.when_some(cost.clone(), |el, label| el.tooltip(tooltip(label)))
         })
@@ -2979,7 +3038,7 @@ impl LocusApp {
                         el.child(
                             div()
                                 .flex_shrink_0()
-                                .text_size(px(11.))
+                                .text_size(crate::ui::ui_px(11.))
                                 .text_color(t.text_secondary)
                                 .child(label),
                         )
@@ -3058,7 +3117,7 @@ impl LocusApp {
                 .h(px(26.))
                 .px(px(10.))
                 .rounded(px(7.))
-                .text_size(px(12.))
+                .text_size(crate::ui::ui_px(12.))
                 .tooltip(tooltip(format!(
                     "Screen {waiting} unscreened in the background"
                 )))
@@ -3076,7 +3135,7 @@ impl LocusApp {
             .flex()
             .flex_col()
             .gap(px(PREVIEW_CARD_GAP))
-            .text_size(px(12.5));
+            .text_size(crate::ui::ui_px(12.5));
         if !batch.is_active() {
             let project_failed = self.current_project_failed_screens();
             let count = if !project_failed.is_empty() {
@@ -3098,7 +3157,7 @@ impl LocusApp {
                             el.child(
                                 div()
                                     .flex_shrink_0()
-                                    .text_size(px(11.))
+                                    .text_size(crate::ui::ui_px(11.))
                                     .text_color(t.text_secondary)
                                     .child(label),
                             )
@@ -3152,8 +3211,8 @@ impl LocusApp {
             .when_some(pause_reason, |el, reason| {
                 el.child(
                     div()
-                        .text_size(px(11.5))
-                        .line_height(px(16.))
+                        .text_size(crate::ui::ui_px(11.5))
+                        .line_height(crate::ui::ui_px(16.))
                         .text_color(t.amber)
                         .child(reason),
                 )
@@ -3459,7 +3518,7 @@ impl RenderOnce for ProjectMenuRow {
             .flex()
             .items_center()
             .gap(px(8.))
-            .text_size(px(12.5))
+            .text_size(crate::ui::ui_px(12.5))
             .cursor_pointer()
             .when(self.drag == RowDrag::Held, |el| el.bg(t.hover_fill))
             .hover(move |s| s.bg(t.hover_fill))
@@ -3517,7 +3576,7 @@ fn project_title(symbol: Option<String>, name: String, t: Palette) -> Div {
         .flex()
         .items_center()
         .gap(px(7.))
-        .text_size(px(13.))
+        .text_size(crate::ui::ui_px(13.))
         .font_weight(FontWeight::MEDIUM)
         .children(render_project_symbol(
             symbol.as_deref(),
@@ -3532,8 +3591,8 @@ fn power_line_element(text: &'static str, padded: bool, t: Palette) -> Stateful<
         .id("sidebar-power-note")
         .min_h(px(POWER_NOTE_H))
         .when(padded, |el| el.px(px(2.)))
-        .text_size(px(11.5))
-        .line_height(px(15.))
+        .text_size(crate::ui::ui_px(11.5))
+        .line_height(crate::ui::ui_px(15.))
         .text_color(t.text_muted)
         .child(text)
 }
@@ -3589,10 +3648,15 @@ fn title_wraps(title: &str, available_w: f32) -> bool {
 }
 
 pub fn row_height_for_width(density: u8, title: &str, sidebar_width: f32) -> f32 {
-    match density {
+    row_height_scaled(density, title, sidebar_width, 1.0)
+}
+
+pub fn row_height_scaled(density: u8, title: &str, sidebar_width: f32, text_scale: f32) -> f32 {
+    let scale = text_scale.clamp(0.8, 1.5);
+    let base = match density {
         // Room for a second line of title only when it is likely to wrap at this width.
         0 => {
-            let available_w = (sidebar_width - 58.0).max(80.0);
+            let available_w = ((sidebar_width - 58.0) / scale).max(60.0);
             if title_wraps(title, available_w) {
                 62.0
             } else {
@@ -3604,6 +3668,11 @@ pub fn row_height_for_width(density: u8, title: &str, sidebar_width: f32) -> f32
         // The title alone, with room around it and then without.
         2 => 32.0,
         _ => 27.0,
+    };
+    if (scale - 1.0).abs() < 0.001 {
+        base
+    } else {
+        (base * scale).round()
     }
 }
 
@@ -3730,6 +3799,50 @@ fn status_fade(
         .child(layer(status, "status-thinking", done))
 }
 
+/// Per-band opacity multipliers for dissolving a row softly at the top/bottom edges of
+/// the sidebar list in Liquid Glass mode.
+#[derive(Clone, Copy, Debug)]
+struct RowEdgeFade {
+    surface: f32,
+    meta: f32,
+    title: f32,
+}
+
+impl RowEdgeFade {
+    const FULL: Self = Self {
+        surface: 1.0,
+        meta: 1.0,
+        title: 1.0,
+    };
+}
+
+fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn dissolve_at_y(
+    y: f32,
+    vp_top: f32,
+    vp_bottom: f32,
+    top_strength: f32,
+    bottom_strength: f32,
+) -> f32 {
+    let top = if top_strength > 0.01 {
+        let s = smoothstep(0.0, GLASS_TOP_FADE_H, y - vp_top);
+        1.0 - top_strength * (1.0 - s)
+    } else {
+        1.0
+    };
+    let bottom = if bottom_strength > 0.01 {
+        let s = smoothstep(0.0, GLASS_BOTTOM_FADE_H, vp_bottom - y);
+        1.0 - bottom_strength * (1.0 - s)
+    } else {
+        1.0
+    };
+    top.min(bottom)
+}
+
 /// The trailing slot holds actions, a pin, or a selection check.
 #[allow(clippy::too_many_arguments)]
 fn row_content(
@@ -3741,6 +3854,7 @@ fn row_content(
     lead: String,
     title: String,
     trailing: Vec<AnyElement>,
+    edge_fade: RowEdgeFade,
     t: Palette,
 ) -> Div {
     if density <= 1 {
@@ -3750,17 +3864,18 @@ fn row_content(
             .flex_col()
             .child(
                 div()
-                    .h(px(21.))
+                    .h(crate::ui::ui_px(21.))
                     .flex()
                     .items_center()
                     .gap(px(6.))
+                    .when(edge_fade.meta < 0.999, |el| el.opacity(edge_fade.meta))
                     .child(status)
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(11.5))
+                            .text_size(crate::ui::ui_px(11.5))
                             .text_color(t.text_secondary)
                             .when(is_formatting, |el| el.opacity(0.72))
                             .child(lead),
@@ -3770,9 +3885,10 @@ fn row_content(
             .child(
                 div()
                     .pl(px(18.))
-                    .text_size(px(12.5))
-                    .line_height(px(16.))
+                    .text_size(crate::ui::ui_px(12.5))
+                    .line_height(crate::ui::ui_px(16.))
                     .w_full()
+                    .when(edge_fade.title < 0.999, |el| el.opacity(edge_fade.title))
                     .map(|el| {
                         if two_lines {
                             el.overflow_hidden().line_clamp(2).text_ellipsis()
@@ -3788,13 +3904,14 @@ fn row_content(
             .flex()
             .items_center()
             .gap(px(6.))
+            .when(edge_fade.surface < 0.999, |el| el.opacity(edge_fade.surface))
             .child(status)
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(12.5))
+                    .text_size(crate::ui::ui_px(12.5))
                     .when(settled, |el| el.text_color(t.text_secondary))
                     .child(title),
             )
@@ -3839,7 +3956,7 @@ fn row_wash(flash: &RowFlash, filled: bool, t: Palette) -> AnyElement {
         .flex()
         .items_center()
         .justify_center()
-        .text_size(px(12.5))
+        .text_size(crate::ui::ui_px(12.5))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(tone)
         .child(label)
@@ -3855,7 +3972,7 @@ fn empty_list_note(why: &'static str, t: Palette) -> Div {
     div()
         .px(px(8.))
         .pt(px(6.))
-        .text_size(px(12.5))
+        .text_size(crate::ui::ui_px(12.5))
         .text_color(t.text_secondary)
         .child(why)
 }
@@ -3874,7 +3991,7 @@ fn settled_header(count: usize, open: bool, t: Palette) -> Stateful<Div> {
         .flex()
         .items_center()
         .gap(px(6.))
-        .text_size(px(12.))
+        .text_size(crate::ui::ui_px(12.))
         .text_color(t.text_secondary)
         .child("Settled")
         .child(div().text_color(t.text_muted).child(count.to_string()))
@@ -3923,7 +4040,7 @@ fn list_top_fade(t: Palette, strength: f32) -> Div {
 }
 
 /// Rows dissolve into the sidebar at the foot of the list in solid mode. Takes no pointer events.
-fn list_fade(t: Palette) -> Div {
+fn list_fade(t: Palette, strength: f32) -> Div {
     if t.glass_active {
         return div();
     }
@@ -3934,11 +4051,23 @@ fn list_fade(t: Palette) -> Div {
         .left(px(-10.))
         .right(px(-10.))
         .h(px(FADE_H))
+        .opacity(strength.clamp(0.0, 1.0))
         .bg(linear_gradient(
             180.,
             linear_color_stop(edge.opacity(0.0), 0.0),
             linear_color_stop(edge, 1.0),
         ))
+}
+
+/// Higher-contrast borderless active-paper highlight in the sidebar so the open paper reads
+/// clearly at a glance on both Solid and Liquid Glass surfaces without adding a card outline.
+fn selected_row_fill(t: Palette) -> Hsla {
+    match (t.is_dark, t.glass_active) {
+        (true, true) => gpui::Rgba { r: 1.0, g: 1.0, b: 1.0, a: 0.16 }.into(),
+        (true, false) => gpui::Rgba { r: 1.0, g: 1.0, b: 1.0, a: 0.14 }.into(),
+        (false, true) => gpui::Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.11 }.into(),
+        (false, false) => gpui::Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.095 }.into(),
+    }
 }
 
 /// Calm tonal Selection Style B surface fill behind a multi-selected row (no outline or glow).
@@ -3993,7 +4122,7 @@ fn choice(
         .rounded(px(7.))
         .flex()
         .items_center()
-        .text_size(px(12.5))
+        .text_size(crate::ui::ui_px(12.5))
         .cursor_pointer()
         .hover(move |s| s.bg(t.hover_fill))
         .gap(px(8.))

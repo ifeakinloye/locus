@@ -89,13 +89,13 @@ impl LocusApp {
                 .gap(px(2.))
                 .child(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(crate::ui::ui_px(11.5))
                         .text_color(t.text_secondary)
                         .child(label),
                 )
                 .child(
                     div()
-                        .text_size(px(17.))
+                        .text_size(crate::ui::ui_px(17.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(if highlight_miss && value > 0 {
                             t.amber
@@ -165,7 +165,7 @@ impl LocusApp {
                 .flex()
                 .justify_between()
                 .gap(px(16.))
-                .text_size(px(12.5))
+                .text_size(crate::ui::ui_px(12.5))
                 .child(div().flex_1().min_w_0().child(d.criterion_title.clone()))
                 .child(
                     div()
@@ -194,7 +194,7 @@ impl LocusApp {
                             .gap(px(10.))
                             .child(
                                 div()
-                                    .text_size(px(34.))
+                                    .text_size(crate::ui::ui_px(34.))
                                     .font_weight(FontWeight::MEDIUM)
                                     .child(headline_pct),
                             )
@@ -205,13 +205,13 @@ impl LocusApp {
                                     .gap(px(2.))
                                     .child(
                                         div()
-                                            .text_size(px(13.))
+                                            .text_size(crate::ui::ui_px(13.))
                                             .text_color(t.text)
                                             .child(headline_text),
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(12.))
+                                            .text_size(crate::ui::ui_px(12.))
                                             .text_color(t.text_secondary)
                                             .child(format!(
                                                 "Overall agreement {:.0}% ({} of {})",
@@ -225,7 +225,7 @@ impl LocusApp {
                     .when(!blinded, |el| {
                         el.child(
                             div()
-                                .text_size(px(11.5))
+                                .text_size(crate::ui::ui_px(11.5))
                                 .text_color(t.text_muted)
                                 .child("You saw AI suggestions before deciding, which may bias agreement."),
                         )
@@ -301,11 +301,11 @@ impl LocusApp {
                     .flex()
                     .flex_col()
                     .gap(px(1.))
-                    .child(div().text_size(px(13.)).child(title.to_string()))
+                    .child(div().text_size(crate::ui::ui_px(13.)).child(title.to_string()))
                     .when_some(why, |el, why| {
                         el.child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(crate::ui::ui_px(12.))
                                 .text_color(t.text_secondary)
                                 .child(why),
                         )

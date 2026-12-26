@@ -860,7 +860,7 @@ impl LocusApp {
                     .justify_between()
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(crate::ui::ui_px(13.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(t.text)
                             .child("Limits"),
@@ -913,7 +913,7 @@ impl LocusApp {
                     .justify_between()
                     .cursor_pointer()
                     .hover(move |s| s.bg(t.hover_fill))
-                    .text_size(px(12.5))
+                    .text_size(crate::ui::ui_px(12.5))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(t.text_secondary)
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -935,7 +935,7 @@ fn group_header(provider: &str, name: &'static str, t: Palette) -> Div {
         .child(
             div()
                 .flex_shrink_0()
-                .text_size(px(12.5))
+                .text_size(crate::ui::ui_px(12.5))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(t.text)
                 .child(name),
@@ -949,15 +949,15 @@ fn group_note(note: String, color: Hsla) -> Div {
         .min_w_0()
         .truncate()
         .text_right()
-        .text_size(px(11.5))
+        .text_size(crate::ui::ui_px(11.5))
         .text_color(color)
         .child(note)
 }
 
 fn quiet_line(text: &'static str, t: Palette) -> Div {
     div()
-        .text_size(px(12.))
-        .line_height(px(16.))
+        .text_size(crate::ui::ui_px(12.))
+        .line_height(crate::ui::ui_px(16.))
         .text_color(t.text_muted)
         .child(text)
 }
@@ -977,7 +977,7 @@ fn limit_row(label: String, detail: Option<String>, left: (String, Hsla), bar: D
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .text_size(px(12.))
+                .text_size(crate::ui::ui_px(12.))
                 .child(
                     div()
                         .min_w_0()
@@ -989,7 +989,7 @@ fn limit_row(label: String, detail: Option<String>, left: (String, Hsla), bar: D
                     el.child(
                         div()
                             .flex_shrink_0()
-                            .text_size(px(11.5))
+                            .text_size(crate::ui::ui_px(11.5))
                             .text_color(t.text_muted)
                             .child(detail),
                     )
@@ -1062,7 +1062,7 @@ fn subscription_group(kind: ProviderKind, accounts: &Accounts, now_secs: i64, t:
                     .min_w_0()
                     .ml(px(-3.))
                     .truncate()
-                    .text_size(px(12.))
+                    .text_size(crate::ui::ui_px(12.))
                     .text_color(t.text_muted)
                     .child(title_case_plan(plan)),
             )
@@ -1081,8 +1081,8 @@ fn subscription_group(kind: ProviderKind, accounts: &Accounts, now_secs: i64, t:
         let row = match state {
             QuotaState::Failed(msg) => div()
                 .id(("limits-failed", kind as usize))
-                .text_size(px(12.))
-                .line_height(px(16.))
+                .text_size(crate::ui::ui_px(12.))
+                .line_height(crate::ui::ui_px(16.))
                 .text_color(t.amber)
                 .line_clamp(2)
                 .text_ellipsis()
@@ -1165,7 +1165,7 @@ fn openrouter_group(info: Option<&OpenRouterKeyInfo>, checking: bool, t: Palette
                     .flex_wrap()
                     .gap_x(px(14.))
                     .gap_y(px(4.))
-                    .text_size(px(12.))
+                    .text_size(crate::ui::ui_px(12.))
                     .children(spend),
             )
         })

@@ -840,7 +840,7 @@ fn build_coach_card(
         .gap(px(8.))
         .child(if compare {
             line(title, t)
-                .text_size(px(13.5))
+                .text_size(crate::ui::ui_px(13.5))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(t.text)
                 .into_any_element()
@@ -852,7 +852,7 @@ fn build_coach_card(
                 .child(div().flex().items_center().gap(px(4.)).children(dots))
                 .child(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(crate::ui::ui_px(11.5))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(if done { t.green } else { t.text_muted })
                         .child(step_label),
@@ -872,14 +872,14 @@ fn build_coach_card(
         .when(!compare, |el| {
             el.child(
                 line(title, t)
-                    .text_size(px(13.5))
+                    .text_size(crate::ui::ui_px(13.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(t.text),
             )
         })
         .child(
             line(body, t)
-                .text_size(px(12.))
+                .text_size(crate::ui::ui_px(12.))
                 .text_color(t.text_secondary),
         );
 
@@ -994,8 +994,8 @@ fn line(copy: &'static str, t: Palette) -> gpui::Div {
             .flex()
             .items_center()
             .justify_center()
-            .text_size(px(11.))
-            .line_height(px(14.))
+            .text_size(crate::ui::ui_px(11.))
+            .line_height(crate::ui::ui_px(14.))
             .child(label.to_string())
     };
     let mut row = div()
@@ -1004,7 +1004,7 @@ fn line(copy: &'static str, t: Palette) -> gpui::Div {
         .items_center()
         .gap_x(px(3.4))
         .gap_y(px(2.))
-        .line_height(px(18.));
+        .line_height(crate::ui::ui_px(18.));
     for word in copy.split_inclusive([' ', ']', '}']) {
         let word = word.trim_end();
         let keys: Vec<&str> = match word.strip_prefix('[').and_then(|w| w.strip_suffix(']')) {

@@ -565,7 +565,7 @@ pub(super) fn setting_row(label: impl Into<SharedString>, control: impl IntoElem
         .items_center()
         .justify_between()
         .gap(px(16.))
-        .text_size(px(13.))
+        .text_size(crate::ui::ui_px(13.))
         .child(div().flex_shrink_0().child(label.into()))
         .child(control)
         .into_any_element()
@@ -589,7 +589,7 @@ fn switch_setting_row(
         .items_center()
         .justify_between()
         .gap(px(16.))
-        .text_size(px(13.))
+        .text_size(crate::ui::ui_px(13.))
         .cursor_pointer()
         .tooltip(tooltip_always(tip))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -618,7 +618,7 @@ pub(super) fn dropdown_trigger(
         .flex()
         .items_center()
         .gap(px(8.))
-        .text_size(px(12.5))
+        .text_size(crate::ui::ui_px(12.5))
         .text_color(t.text)
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(div().min_w_0().truncate().child(value.into()))
@@ -1116,7 +1116,7 @@ impl LocusApp {
                 div()
                     .px(px(4.))
                     .pt(px(2.))
-                    .text_size(px(15.))
+                    .text_size(crate::ui::ui_px(15.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("Settings"),
             )
@@ -1131,7 +1131,7 @@ impl LocusApp {
                             Input::new(&form.search)
                                 .appearance(false)
                                 .w_full()
-                                .text_size(px(12.5)),
+                                .text_size(crate::ui::ui_px(12.5)),
                         ),
                     ),
             )
@@ -1164,7 +1164,7 @@ impl LocusApp {
                             .flex()
                             .items_center()
                             .gap(px(8.))
-                            .text_size(px(13.))
+                            .text_size(crate::ui::ui_px(13.))
                             .text_color(if active { t.text } else { t.text_secondary })
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.set_settings_page(page, window, cx);
@@ -1286,7 +1286,7 @@ impl LocusApp {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(15.))
+                            .text_size(crate::ui::ui_px(15.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(header_title),
                     )
@@ -1804,7 +1804,7 @@ impl LocusApp {
                 .min_w_0()
                 .max_w(px(260.))
                 .truncate()
-                .text_size(px(12.))
+                .text_size(crate::ui::ui_px(12.))
                 .text_color(status_color)
                 .tooltip(tooltip(msg.clone()))
                 .child(msg)
@@ -2288,7 +2288,7 @@ impl LocusApp {
                         div()
                             .px(px(8.))
                             .py(px(6.))
-                            .text_size(px(12.))
+                            .text_size(crate::ui::ui_px(12.))
                             .text_color(t.text_muted)
                             .child("No connected providers")
                             .into_any_element(),
@@ -2555,7 +2555,7 @@ impl LocusApp {
                 screening_rows.push(
                     div()
                         .py(px(8.))
-                        .text_size(px(12.))
+                        .text_size(crate::ui::ui_px(12.))
                         .text_color(t.amber)
                         .child(dual_conflict_message(conflict))
                         .into_any_element(),
@@ -2646,7 +2646,7 @@ impl LocusApp {
                     .gap(px(10.))
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(crate::ui::ui_px(12.))
                             .text_color(if bad { t.red } else { t.text_muted })
                             .child(if bad { error.to_string() } else { summary }),
                     )
@@ -2695,14 +2695,14 @@ impl LocusApp {
                             div()
                                 .min_w_0()
                                 .truncate()
-                                .text_size(px(12.5))
+                                .text_size(crate::ui::ui_px(12.5))
                                 .text_color(t.text_secondary)
                                 .child(label),
                         )
                         .child(
                             div()
                                 .flex_shrink_0()
-                                .text_size(px(12.))
+                                .text_size(crate::ui::ui_px(12.))
                                 .text_color(tone.text_color(t))
                                 .child(format!("{left_pct:.0}% left")),
                         ),
@@ -2718,7 +2718,7 @@ impl LocusApp {
                         .w(px(76.))
                         .flex_shrink_0()
                         .text_right()
-                        .text_size(px(12.))
+                        .text_size(crate::ui::ui_px(12.))
                         .text_color(t.text_muted)
                         .child(countdown),
                 )
@@ -2761,7 +2761,7 @@ impl LocusApp {
                         )
                         .child(
                             div()
-                                .text_size(px(12.5))
+                                .text_size(crate::ui::ui_px(12.5))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(t.text)
                                 .child(provider_name(kind)),
@@ -2769,7 +2769,7 @@ impl LocusApp {
                         .when_some(plan.filter(|p| !p.trim().is_empty()), |el, p| {
                             el.child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(crate::ui::ui_px(12.))
                                     .text_color(t.text_muted)
                                     .child(title_case_plan(&p)),
                             )
@@ -2779,7 +2779,7 @@ impl LocusApp {
                     el.child(
                         div()
                             .flex_shrink_0()
-                            .text_size(px(11.5))
+                            .text_size(crate::ui::ui_px(11.5))
                             .text_color(t.text_muted)
                             .child(age),
                     )
@@ -2792,7 +2792,7 @@ impl LocusApp {
                     .h(px(36.))
                     .flex()
                     .items_center()
-                    .text_size(px(12.5))
+                    .text_size(crate::ui::ui_px(12.5))
                     .text_color(color)
                     .truncate()
                     .child(msg)
@@ -2868,7 +2868,7 @@ impl LocusApp {
                             )
                             .child(
                                 div()
-                                    .text_size(px(12.5))
+                                    .text_size(crate::ui::ui_px(12.5))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(t.text)
                                     .child("OpenRouter"),
@@ -2877,7 +2877,7 @@ impl LocusApp {
                     .when_some(credit_line, |el, (line, exhausted)| {
                         el.child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(crate::ui::ui_px(12.))
                                 .text_color(if exhausted { t.red } else { t.text_muted })
                                 .child(line),
                         )
@@ -2903,13 +2903,13 @@ impl LocusApp {
                                     .gap(px(8.))
                                     .child(
                                         div()
-                                            .text_size(px(12.5))
+                                            .text_size(crate::ui::ui_px(12.5))
                                             .text_color(t.text_secondary)
                                             .child("Key limit"),
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(12.))
+                                            .text_size(crate::ui::ui_px(12.))
                                             .text_color(key.tone.text_color(t))
                                             .child(format!("${:.2} left", key.left)),
                                     ),
@@ -2925,7 +2925,7 @@ impl LocusApp {
                                     .w(px(76.))
                                     .flex_shrink_0()
                                     .text_right()
-                                    .text_size(px(12.))
+                                    .text_size(crate::ui::ui_px(12.))
                                     .text_color(t.text_muted)
                                     .child(format!("of ${:.2}", key.limit)),
                             )
@@ -2949,7 +2949,7 @@ impl LocusApp {
                             .flex()
                             .items_center()
                             .gap(px(20.))
-                            .text_size(px(12.))
+                            .text_size(crate::ui::ui_px(12.))
                             .children(spend_items.into_iter().map(|(lbl, val)| {
                                 div()
                                     .flex()
@@ -3010,7 +3010,7 @@ impl LocusApp {
                     .min_h(px(44.))
                     .flex()
                     .items_center()
-                    .text_size(px(12.5))
+                    .text_size(crate::ui::ui_px(12.5))
                     .text_color(t.text_muted)
                     .child(empty_msg)
                     .into_any_element(),
@@ -3093,7 +3093,7 @@ impl LocusApp {
                                         .flex()
                                         .items_center()
                                         .justify_center()
-                                        .text_size(px(11.5))
+                                        .text_size(crate::ui::ui_px(11.5))
                                         .text_color(t.text_secondary)
                                         .child(*key)
                                 }),
@@ -3117,7 +3117,7 @@ impl LocusApp {
                 .py(px(40.))
                 .flex()
                 .justify_center()
-                .text_size(px(13.))
+                .text_size(crate::ui::ui_px(13.))
                 .text_color(t.text_muted)
                 .child("No matching shortcuts")
                 .into_any_element();
@@ -3152,13 +3152,13 @@ impl LocusApp {
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.set_settings_destination(page, subpage, window, cx);
                     }))
-                    .child(div().text_size(px(13.)).text_color(t.text).child(label))
+                    .child(div().text_size(crate::ui::ui_px(13.)).text_color(t.text).child(label))
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .gap(px(6.))
-                            .text_size(px(12.))
+                            .text_size(crate::ui::ui_px(12.))
                             .text_color(t.text_muted)
                             .child(page.label())
                             .child(icon(IconName::ChevronRight, 13., t.text_muted)),
@@ -3188,7 +3188,7 @@ impl LocusApp {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .text_size(px(11.5))
+                                .text_size(crate::ui::ui_px(11.5))
                                 .text_color(t.text_secondary)
                                 .child(*key)
                         })),
@@ -3225,7 +3225,7 @@ impl LocusApp {
                 .gap(px(10.))
                 .child(
                     div()
-                        .text_size(px(13.))
+                        .text_size(crate::ui::ui_px(13.))
                         .text_color(t.text_muted)
                         .child("No matching settings"),
                 )

@@ -53,6 +53,8 @@ pub use models::*;
 pub use schema::CURRENT_SCHEMA_VERSION;
 pub use settings::{
     AppSettings, AppearanceSettings, AutoFormatMode, DEFAULT_LOCAL_IDLE_MINUTES,
+    DEFAULT_TEXT_SCALE_PCT, MAX_TEXT_SCALE_PCT, MIN_TEXT_SCALE_PCT, TEXT_SCALE_STEP_PCT,
+    sanitize_text_scale_pct,
     LocalEndpointConfig, ThemePreference, builtin_local_supported, normalize_hex_color,
 };
 pub use store::{
