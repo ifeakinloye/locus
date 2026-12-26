@@ -1,5 +1,6 @@
 import type { CSSProperties, FC } from "react";
 
+import { poseTransform } from "../lib/motion";
 import { COLORS, FONTS, SHADOWS } from "../lib/tokens";
 import { CITATION_TEXT, FOOT_MARK, LINDHOLM, OTHER_PAPERS, type Paper } from "./PaperCard";
 
@@ -62,71 +63,119 @@ export const RECORD_PILL = { width: 304, height: 54 } as const;
 
 /**
  * One metadata record, lifted out of an export. Its words sit exactly where the same words of
- * `citation` sit in the paper's foot, so when it docks and clears, the author's name stays put.
+ * `citation` sit in the paper's foot. Docked, the capsule retracts leftward to its mark: whatever
+ * it uncovers is already the finished citation, so nothing ever cross-fades.
+ *
+ * Everything is placed inside one box as wide as the citation, so the CSS percentages below find
+ * the mark without measuring any text.
  */
 export const RecordPill: FC<{
   readonly record: RecordSource;
   readonly citation: string;
-  /** Opacity of the year and tag. They leave first, so they never ghost over the citation. */
-  readonly detail?: number;
-}> = ({ record, citation, detail = 1 }) => (
-  <div
-    style={{
-      position: "relative",
-      width: RECORD_PILL.width,
-      height: RECORD_PILL.height,
-      boxSizing: "border-box",
-      borderRadius: RECORD_PILL.height / 2,
-      background: COLORS.white,
-      // Inset, so the border never shifts the text box.
-      boxShadow: `inset 0 0 0 2.5px ${COLORS.blue}, ${SHADOWS.popover}`,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-    }}
-  >
-    <div style={{ ...CITATION_TEXT, position: "relative", display: "flex", alignItems: "center" }}>
-      <svg
-        width={FOOT_MARK.size}
-        height={FOOT_MARK.size}
-        viewBox="0 0 24 24"
-        style={{ display: "block", flex: "none", marginRight: FOOT_MARK.gap }}
-      >
-        <rect x="4" y="2" width="16" height="20" rx="3.5" fill={COLORS.blue} />
-        <path
-          d="M 8 8 H 16 M 8 12 H 16 M 8 16 H 13"
-          stroke={COLORS.white}
-          strokeWidth="1.8"
-          strokeLinecap="round"
-        />
-      </svg>
-      {/* Reserves the citation's width; the visible label starts at the same x. */}
-      <span style={{ visibility: "hidden" }}>{citation}</span>
-      <span style={{ position: "absolute", left: FOOT_MARK.size + FOOT_MARK.gap, color: COLORS.ink }}>
-        {record.author} <span style={{ opacity: detail }}>{record.year}</span>
-      </span>
-    </div>
+  /** 0 to 1: the capsule shrinks from full width to a circle around the mark. */
+  readonly retract?: number;
+  /** 1 to 0: that circle closes. */
+  readonly close?: number;
+}> = ({ record, citation, retract = 0, close = 1 }) => {
+  const { width, height } = RECORD_PILL;
+  const ring = height - 2 * (height / 2 - FOOT_MARK.size / 2 - 7);
+  const u = retract;
+  const side = `(100% - ${width}px) / 2`;
+  const left = `calc(${side} * ${1 - u} - ${((ring - FOOT_MARK.size) / 2) * u}px)`;
+  const right = `calc(${side} * ${1 - u} + (100% - ${(ring + FOOT_MARK.size) / 2}px) * ${u})`;
+  const inset = ((height - ring) / 2) * u;
+
+  return (
     <div
       style={{
-        position: "absolute",
-        right: 13,
-        opacity: detail,
-        top: (RECORD_PILL.height - 28) / 2,
-        height: 28,
-        padding: "0 8px",
-        borderRadius: 14,
-        background: "rgba(37, 99, 235, 0.10)",
-        color: COLORS.blue,
-        fontFamily: FONTS.mono,
-        fontSize: 18,
-        fontWeight: 600,
-        lineHeight: "28px",
+        width,
+        height,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
       }}
     >
-      {record.tag}
+      <div
+        style={{
+          ...CITATION_TEXT,
+          position: "relative",
+          height,
+          display: "flex",
+          alignItems: "center",
+          transformOrigin: `${FOOT_MARK.size / 2}px 50%`,
+          transform: poseTransform({ x: 0, y: 0, scale: close }),
+        }}
+      >
+        {/* Sizes the box. */}
+        <span style={{ visibility: "hidden", marginLeft: FOOT_MARK.size + FOOT_MARK.gap }}>{citation}</span>
+        <div
+          style={{
+            position: "absolute",
+            left,
+            right,
+            top: inset,
+            bottom: inset,
+            borderRadius: height / 2,
+            background: COLORS.white,
+            boxShadow: SHADOWS.popover,
+          }}
+        />
+        {/* Words, cut off by the capsule's own right end. */}
+        <div style={{ position: "absolute", inset: 0, clipPath: `inset(0px ${right} 0px -40px)` }}>
+          <span
+            style={{
+              position: "absolute",
+              left: FOOT_MARK.size + FOOT_MARK.gap,
+              lineHeight: `${height}px`,
+              color: COLORS.ink,
+            }}
+          >
+            {record.author} {record.year}
+          </span>
+          <div
+            style={{
+              position: "absolute",
+              right: `calc(${side} + 13px)`,
+              top: (height - 28) / 2,
+              height: 28,
+              padding: "0 8px",
+              borderRadius: 14,
+              background: "rgba(37, 99, 235, 0.10)",
+              color: COLORS.blue,
+              fontFamily: FONTS.mono,
+              fontSize: 18,
+              fontWeight: 600,
+              letterSpacing: 0,
+              lineHeight: "28px",
+            }}
+          >
+            {record.tag}
+          </div>
+        </div>
+        <div
+          style={{
+            position: "absolute",
+            left,
+            right,
+            top: inset,
+            bottom: inset,
+            borderRadius: height / 2,
+            boxShadow: `inset 0 0 0 2.5px ${COLORS.blue}`,
+          }}
+        />
+        <svg
+          width={FOOT_MARK.size}
+          height={FOOT_MARK.size}
+          viewBox="0 0 24 24"
+          style={{ position: "absolute", left: 0, top: (height - FOOT_MARK.size) / 2, display: "block" }}
+        >
+          <rect x="4" y="2" width="16" height="20" rx="3.5" fill={COLORS.blue} />
+          <path d="M 8 8 H 16 M 8 12 H 16 M 8 16 H 13" stroke={COLORS.white} strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+      </div>
     </div>
-  </div>
-);
+  );
+};
 
 // ---------------------------------------------------------------------------
 // Folder geometry (card-local px)

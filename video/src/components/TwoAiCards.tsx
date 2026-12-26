@@ -26,8 +26,10 @@ export type AiSide = 1 | 2;
 /** Strip center below the card row, group coordinates. */
 const STRIP_REST_Y = TWO_AI_CARD.height / 2 + 40 + DIFFERS_STRIP.height / 2;
 const STRIP_Z = 60;
-/** Width the strip opens from. */
-const STRIP_SEED_WIDTH = 320;
+/** Where the strip waits: behind both cards, deeper than their tilted inner edges reach. */
+const STRIP_HOME = { y: 20, z: -190 } as const;
+/** First frame at which the parting cards are together wider than the strip. */
+const STRIP_MOUNT = 2012;
 /** AI 2's depth while it is still tucked behind AI 1. */
 const TUCK_Z = -18;
 
@@ -180,9 +182,9 @@ export interface TwoAiPose {
   readonly shadowRight: number;
   /** Strip center below the group center. */
   readonly stripY: number;
-  /** 0 to 1: the strip opening from its center. */
-  readonly stripOpen: number;
-  readonly stripOpacity: number;
+  readonly stripZ: number;
+  /** The strip is mounted only once the cards hide it completely. */
+  readonly strip: boolean;
 }
 
 /**
@@ -200,6 +202,11 @@ export function twoAiPoseAt(frame: number): TwoAiPose {
     clamp((offsetX - TWO_AI_CARD.width / 2) / (rest.offsetX - TWO_AI_CARD.width / 2), 0, 1),
   );
 
+  // The strip slides out from behind the pair like a drawer, and comes forward only after its
+  // top edge has cleared the cards.
+  const stripY = lerp(STRIP_HOME.y, STRIP_REST_Y, ramp(frame, 2010, 2040, glide));
+  const clear = smootherstep(clamp((stripY - 205) / (STRIP_REST_Y - 205), 0, 1));
+
   return {
     centerY: rest.centerY,
     rx: rest.groupRx * ramp(frame, 1996, 2034),
@@ -208,9 +215,9 @@ export function twoAiPoseAt(frame: number): TwoAiPose {
     ryRight: rest.ryRight * angle,
     zRight: lerp(TUCK_Z, 0.05, level),
     shadowRight: clamp(offsetX / 300, 0, 1),
-    stripY: STRIP_REST_Y - 24 * (1 - ramp(frame, 2010, 2044, glide)),
-    stripOpen: ramp(frame, 2010, 2044, glide),
-    stripOpacity: ramp(frame, 2010, 2024),
+    stripY,
+    stripZ: lerp(STRIP_HOME.z, STRIP_Z, clear),
+    strip: frame >= STRIP_MOUNT,
   };
 }
 
@@ -238,40 +245,19 @@ const groupStyle = (pose: Pose): CSSProperties => ({
   transform: poseTransform(pose),
 });
 
-/** The "Differs" pill widening from its center; fully open it is just its face. */
-const DiffersStrip: FC<{ readonly pose: TwoAiPose }> = ({ pose }) => {
-  const width = lerp(STRIP_SEED_WIDTH, DIFFERS_STRIP.width, pose.stripOpen);
-  // The row arrives once the pill is wide enough to hold most of it.
-  const row = ramp(pose.stripOpen, 0.7, 1);
-
-  return (
-    <Plane
-      width={width}
-      height={DIFFERS_STRIP.height}
-      pose={{ x: -width / 2, y: pose.stripY - DIFFERS_STRIP.height / 2, z: STRIP_Z }}
-      transformOrigin="50% 50%"
-      borderRadius={DIFFERS_STRIP.radius}
-      boxShadow={TWO_AI_SHADOW}
-      opacity={pose.stripOpacity}
-      background={PANEL_FILL}
-      backfaceHidden
-    >
-      {row > 0 ? (
-        <div
-          style={{
-            position: "absolute",
-            left: (width - DIFFERS_STRIP.width) / 2,
-            top: 0,
-            opacity: row,
-          }}
-        >
-          <DiffersStripFace />
-        </div>
-      ) : null}
-      {pose.stripOpen < 1 ? <Rim radius={DIFFERS_STRIP.radius} /> : null}
-    </Plane>
-  );
-};
+const DiffersStrip: FC<{ readonly pose: TwoAiPose }> = ({ pose }) => (
+  <Plane
+    width={DIFFERS_STRIP.width}
+    height={DIFFERS_STRIP.height}
+    pose={{ x: -DIFFERS_STRIP.width / 2, y: pose.stripY - DIFFERS_STRIP.height / 2, z: pose.stripZ }}
+    transformOrigin="50% 50%"
+    borderRadius={DIFFERS_STRIP.radius}
+    boxShadow={TWO_AI_SHADOW}
+    backfaceHidden
+  >
+    <DiffersStripFace />
+  </Plane>
+);
 
 export const TwoAiCards: FC<{ readonly pose: TwoAiPose }> = ({ pose }) => (
   <div style={groupStyle({ x: 960, y: pose.centerY, rx: pose.rx })}>
@@ -289,6 +275,6 @@ export const TwoAiCards: FC<{ readonly pose: TwoAiPose }> = ({ pose }) => (
         <TwoAiCardFace side={side} />
       </Plane>
     ))}
-    {pose.stripOpacity > 0 ? <DiffersStrip pose={pose} /> : null}
+    {pose.strip ? <DiffersStrip pose={pose} /> : null}
   </div>
 );

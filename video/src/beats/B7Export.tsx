@@ -20,6 +20,7 @@ import {
   type PaperId,
 } from "../components/ExportCard";
 import { IconLSvg, IconPageSvg, IconTileSvg } from "../components/IconLayers";
+import { pressAt } from "../components/Cursor";
 import { DARK_WINDOW_JOIN } from "../lib/handoffs";
 import { glide, lerp, poseTransform, ramp, smootherstep, smoothstep, type Pose } from "../lib/motion";
 import { PLATE_FILES, PLATE_SIZE, REGIONS } from "../lib/plates";
@@ -85,34 +86,64 @@ const IconLayer: FC<{ readonly children: ReactNode }> = ({ children }) => (
 // The dark window: recedes for the export (f2520), then becomes the tile (f2640)
 // ---------------------------------------------------------------------------
 
-const Window: FC<{ readonly frame: number }> = ({ frame }) => {
-  const back = ramp(frame, 2520, 2572, glide) * (1 - ramp(frame, 2640, 2688, smootherstep));
-  const shrink = ramp(frame, 2640, 2688, smootherstep);
-  const width = lerp(DARK_WINDOW_JOIN.width, WINDOW_END.size, shrink);
-  const height = lerp(DARK_WINDOW_JOIN.height, WINDOW_END.size, shrink);
-  const scale = Math.max(width / PLATE_SIZE.width, height / PLATE_SIZE.height);
+/** Odd length: edge-on falls between two frames, so the turning window never blinks out. */
+const TUMBLE = { start: 2645, end: 2686 } as const;
 
+/** The window's journey into the icon: it tumbles backward and lands as the squircle tile. */
+const Window: FC<{ readonly frame: number }> = ({ frame }) => {
+  const shrink = ramp(frame, 2640, 2688, smootherstep);
+  const back = ramp(frame, 2520, 2572, glide) * (1 - shrink);
+  const flip = ramp(frame, TUMBLE.start, TUMBLE.end, smootherstep);
+  const front = flip < 0.5;
+  // Both faces share one width, so the edge that swaps them is continuous.
+  const width = lerp(DARK_WINDOW_JOIN.width, WINDOW_END.size, shrink);
+  const pose = {
+    x: ICON.x,
+    y: lerp(DARK_WINDOW_JOIN.centerY, ICON.y, shrink),
+    // Pushed back while it turns, so its swinging edge stays behind the fan of papers.
+    z: 0.02 - 700 * back - 260 * Math.sin(Math.PI * flip),
+    rx: front ? 180 * flip : 180 * (flip - 1),
+  };
+
+  if (!front) {
+    return (
+      <Leaf pose={{ ...pose, scale: width / WINDOW_END.size }} width={ICON_BOX} height={ICON_BOX}>
+        <IconLayer>
+          <IconTileSvg size={ICON.size} idPrefix="b7t" />
+        </IconLayer>
+      </Leaf>
+    );
+  }
+  const scale = width / PLATE_SIZE.width;
+  const height = PLATE_SIZE.height * scale;
   return (
-    <Leaf
-      pose={{ x: ICON.x, y: lerp(DARK_WINDOW_JOIN.centerY, ICON.y, shrink), z: -700 * back }}
-      width={width + BLEED}
-      height={height + BLEED}
-      opacity={1 - 0.65 * back}
-    >
-        <MorphRect
-          width={width}
-          height={height}
-          radius={lerp(18, WINDOW_END.radius, shrink)}
-          fill={APP_THEME.dark.window}
-          shadow={1 - ramp(frame, 2660, 2688)}
-        >
-          <PlateImage
-            src={PLATE_FILES.p19Dark}
-            x={(-PLATE_SIZE.width * scale) / 2}
-            y={(-PLATE_SIZE.height * scale) / 2}
-            scale={scale}
-          />
-        </MorphRect>
+    <Leaf pose={pose} width={width + BLEED} height={height + BLEED}>
+      <MorphRect
+        width={width}
+        height={height}
+        radius={lerp(18, 60, shrink)}
+        fill={APP_THEME.dark.window}
+        shadow={1 - ramp(frame, 2640, 2660)}
+      >
+        <PlateImage
+          src={PLATE_FILES.p19Dark}
+          x={(-PLATE_SIZE.width * scale) / 2}
+          y={(-PLATE_SIZE.height * scale) / 2}
+          scale={scale}
+        />
+        {/* Dimmed, not see-through: PRISMA has to be able to disappear behind it. */}
+        <div
+          style={{
+            position: "absolute",
+            left: -width / 2 - 1,
+            top: -height / 2 - 1,
+            width: width + 2,
+            height: height + 2,
+            background: COLORS.obsidian,
+            opacity: 0.65 * ramp(frame, 2520, 2572, glide),
+          }}
+        />
+      </MorphRect>
     </Leaf>
   );
 };
@@ -149,10 +180,23 @@ const FILE_CARDS: readonly FileCard[] = [
   { kind: "protocol", paper: "kowalski", deal: 2, slot: 3, x: 640, y: 40, rz: 9, z: 20, fanZ: 12 },
 ];
 
+const PRISMA_SCALE = 0.6;
+
 /** Cards leave the window from the center out, 5 frames apart, each on a long glide. */
-function dealt(frame: number, order: number): { readonly u: number; readonly opacity: number } {
-  const start = 2520 + order * 5;
-  return { u: ramp(frame, start, start + 68, glide), opacity: ramp(frame, start, start + 8) };
+const dealStart = (order: number): number => 2520 + order * 5;
+const dealt = (frame: number, order: number): number =>
+  ramp(frame, dealStart(order), dealStart(order) + 68, glide);
+
+/**
+ * The whole deck stands up out of the window as one, f2520..2554. At 88° (plus the group's 6°)
+ * it is edge-on to the camera, so it needs no fade to arrive. Every card shares this turn:
+ * the planes stay parallel, and the files stay hidden behind PRISMA until they slide out.
+ */
+function standAt(frame: number): { readonly rx: number; readonly z: number } {
+  const rx = 88 * (1 - ramp(frame, 2520, 2554, glide));
+  // Lifts the deck's low edge clear of the window.
+  const half = (REGIONS.prismaDialog.height * PRISMA_SCALE * lerp(0.3, 1, dealt(frame, 0))) / 2;
+  return { rx, z: half * Math.sin((rx * Math.PI) / 180) };
 }
 
 /**
@@ -171,9 +215,30 @@ interface PaperState {
   readonly radius: number;
 }
 
+/** File to paper. Odd length, like every flip here, so no frame is exactly edge-on. */
+const TURN = { start: 2640, end: 2667 } as const;
+const isPaper = (frame: number): boolean => ramp(frame, TURN.start, TURN.end, smootherstep) >= 0.5;
+
+/**
+ * The export card turning over to the paper on its back. Left cards turn one way, right cards
+ * the other, so each inner edge swings behind. The inner pair rises further: two parallel cards
+ * would otherwise trade places in depth while they still overlap.
+ */
+function turnAt(frame: number, card: FileCard): { readonly ry: number; readonly lift: number } {
+  const flip = ramp(frame, TURN.start, TURN.end, smootherstep);
+  const dir = card.slot < 1.5 ? 1 : -1;
+  const inner = card.slot === 1 || card.slot === 2;
+  return {
+    ry: dir * 180 * (flip < 0.5 ? flip : flip - 1),
+    lift: (inner ? 340 : 50) * Math.sin(Math.PI * flip),
+  };
+}
+
 /** One card's whole journey: dealt out, gathered into the fan, slid into the pocket. */
 function fileCardAt(frame: number, card: FileCard): PaperState {
-  const { u } = dealt(frame, card.deal);
+  const u = dealt(frame, card.deal);
+  const { rx, z } = standAt(frame);
+  const { ry, lift } = turnAt(frame, card);
   const hover = hoverAt(frame);
   const gather = ramp(frame, 2640, 2680, smootherstep);
   const slide = ramp(frame, 2676, 2712, smootherstep);
@@ -190,7 +255,12 @@ function fileCardAt(frame: number, card: FileCard): PaperState {
     pose: {
       x: lerp(lerp(card.x * u, fanX, gather), slotX, slide),
       y: lerp(lerp(lerp(90, card.y, u) - HOVER.rise * hover, FAN_Y, gather), slotY, slide),
-      z: lerp(lerp(lerp(1, card.z, u) + HOVER.forward * hover, card.fanZ, gather), 0.04 + card.slot * 0.001, converge),
+      z:
+        lerp(lerp(lerp(1, card.z, u) + HOVER.forward * hover, card.fanZ, gather), 0.04 + card.slot * 0.001, converge) +
+        z +
+        lift,
+      rx,
+      ry,
       rz: lerp(lerp(card.rz * (u + (HOVER.open / OUTER_RZ) * hover), (card.slot - 1.5) * 9, gather), 0, slide),
       scale: lerp(0.3, 1, u),
     },
@@ -200,26 +270,30 @@ function fileCardAt(frame: number, card: FileCard): PaperState {
   };
 }
 
-/** The face of a card: the export file, cross-fading into a real paper page. */
+/** The face of a card: the export file, then the paper printed on its back. */
 const CardFace: FC<{ readonly frame: number; readonly card: FileCard; readonly state: PaperState }> = ({
   frame,
   card,
   state,
 }) => {
-  const fileOpacity = 1 - ramp(frame, 2646, 2664);
-  const pageOpacity = ramp(frame, 2650, 2672);
   const { width, height, radius } = state;
+  const paper = isPaper(frame);
+  // The face loses the light as it turns away from it.
+  const dim = 0.22 * Math.sin(Math.PI * ramp(frame, TURN.start, TURN.end, smootherstep));
 
   return (
     <MorphRect
       width={width}
       height={height}
       radius={radius}
-      fill={pageOpacity < 1 ? EXPORT_CARD_FILL : COLORS.white}
-      shadow={1 - ramp(frame, 2708, 2720)}
+      fill={paper ? COLORS.white : EXPORT_CARD_FILL}
+      // Casts nothing while it is still stacked behind PRISMA.
+      shadow={ramp(frame, dealStart(card.deal), dealStart(card.deal) + 20) * (1 - ramp(frame, 2708, 2720))}
       drop={10}
     >
-      {fileOpacity > 0 ? (
+      {paper ? (
+        <PaperPage paper={card.paper} width={width} />
+      ) : (
         <div
           style={{
             position: "absolute",
@@ -231,20 +305,31 @@ const CardFace: FC<{ readonly frame: number; readonly card: FileCard; readonly s
               y: 0,
               scale: Math.min(width / EXPORT_CARD.width, height / EXPORT_CARD.height),
             }),
-            opacity: fileOpacity,
           }}
         >
           <ExportCardFace kind={card.kind} />
         </div>
+      )}
+      {dim > 0 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: -width / 2 - 1,
+            top: -height / 2 - 1,
+            width: width + 2,
+            height: height + 2,
+            background: COLORS.obsidian,
+            opacity: dim,
+          }}
+        />
       ) : null}
-      {pageOpacity > 0 ? <PaperPage paper={card.paper} width={width} opacity={pageOpacity} /> : null}
     </MorphRect>
   );
 };
 
 const FileCardPlane: FC<{ readonly frame: number; readonly card: FileCard }> = ({ frame, card }) => {
+  if (frame <= dealStart(card.deal)) return null;
   const state = fileCardAt(frame, card);
-  const { opacity } = dealt(frame, card.deal);
   // Under the blue page from f2712, so they can leave before the icon swap.
   const covered = card.slot === FRONT_SLOT ? 1 : 1 - ramp(frame, 2712, 2720);
 
@@ -253,7 +338,7 @@ const FileCardPlane: FC<{ readonly frame: number; readonly card: FileCard }> = (
       pose={state.pose}
       width={state.width + BLEED}
       height={state.height + BLEED}
-      opacity={opacity * covered}
+      opacity={covered}
     >
       <CardFace frame={frame} card={card} state={state} />
     </Leaf>
@@ -303,22 +388,20 @@ const BluePage: FC<{ readonly width: number }> = ({ width }) => {
 
 /** The Lindholm paper turns over (f2696..2720) and its back is the icon's blue page. */
 const FrontPaper: FC<{ readonly frame: number; readonly card: FileCard }> = ({ frame, card }) => {
+  if (frame <= dealStart(card.deal)) return null;
   const state = fileCardAt(frame, card);
-  const { opacity } = dealt(frame, card.deal);
-  const flip = ramp(frame, 2696, 2720, smootherstep);
+  const flip = ramp(frame, 2695, 2720, smootherstep);
   // Lift while turning so the swinging edge never cuts through the tile or the other papers.
   const lift = Math.sin(flip * Math.PI) * 90;
 
   return (
-    <Group pose={{ ...state.pose, z: (state.pose.z ?? 0) + lift, ry: 180 * flip }}>
+    <Group pose={{ ...state.pose, z: (state.pose.z ?? 0) + lift, ry: (state.pose.ry ?? 0) + 180 * flip }}>
       {/* Front white paper visible for ry in [0, 90°]; swaps at exact edge-on (zero width) so Chrome never Z-fights! */}
       {flip <= 0.5 ? (
         <Leaf
           pose={{ x: 0, y: 0, z: 1.0 }}
           width={state.width + BLEED}
           height={state.height + BLEED}
-          opacity={opacity}
-          hidden
         >
           <CardFace frame={frame} card={card} state={state} />
         </Leaf>
@@ -342,54 +425,149 @@ const FrontPaper: FC<{ readonly frame: number; readonly card: FileCard }> = ({ f
 // PRISMA dialog (the app's own counts)
 // ---------------------------------------------------------------------------
 
-const PRISMA_SCALE = 0.6;
-/** "Copy summary" in P18 plate pixels. */
-const COPY_BUTTON = { x: 1638, y: 1195, width: 220, height: 56 } as const;
+/** "Copy summary" in P18 plate pixels, measured. */
+const COPY_BUTTON = { x: 1639, y: 1195, width: 220, height: 56, radius: 18 } as const;
+const COPY_HIT = 2592;
+const LABEL_INSET = 18;
+
+/** The button is pressed on the beat, light crosses it, and it reads "Copied", as in the app. */
+const CopyButton: FC<{ readonly frame: number }> = ({ frame }) => {
+  if (frame < COPY_HIT - 5) return null; // the plate's own button
+  const press = pressAt(frame, COPY_HIT, 5, 14);
+  const turn = ramp(frame, COPY_HIT, COPY_HIT + 16, glide);
+  const sweep = ramp(frame, COPY_HIT + 2, COPY_HIT + 30);
+  const ring = ramp(frame, COPY_HIT, COPY_HIT + 24, (u) => 1 - (1 - u) ** 3);
+  const { width, height, radius } = COPY_BUTTON;
+  return (
+    <>
+      {/* The plate's own button, painted out: this one shrinks when pressed. */}
+      <div
+        style={{
+          position: "absolute",
+          left: COPY_BUTTON.x - 3,
+          top: COPY_BUTTON.y - 3,
+          width: width + 6,
+          height: height + 6,
+          background: APP_THEME.light.window,
+        }}
+      />
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width,
+          height,
+          transformOrigin: "50% 50%",
+          transform: poseTransform({ x: COPY_BUTTON.x, y: COPY_BUTTON.y, scale: 1 - 0.09 * press }),
+        }}
+      >
+        {ring > 0 && ring < 1 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: -4 - 22 * ring,
+              borderRadius: radius + 4 + 22 * ring,
+              border: `${(7 - 5 * ring).toFixed(3)}px solid ${COLORS.blueBright}`,
+              opacity: 1 - ring,
+            }}
+          />
+        ) : null}
+        <div style={{ position: "absolute", inset: 0, borderRadius: radius, overflow: "hidden", background: "#0A0A0B" }}>
+          <div style={{ transform: poseTransform({ x: 0, y: -height * turn }) }}>
+            {/* The plate's label only: its corners are not black. */}
+            <div
+              style={{
+                position: "relative",
+                left: LABEL_INSET,
+                width: width - 2 * LABEL_INSET,
+                height,
+                overflow: "hidden",
+              }}
+            >
+              <PlateImage src={PLATE_FILES.p18Clean} x={-COPY_BUTTON.x - LABEL_INSET} y={-COPY_BUTTON.y} scale={1} />
+            </div>
+            <div
+              style={{
+                width,
+                height,
+                lineHeight: `${height}px`,
+                textAlign: "center",
+                fontFamily: FONTS.ui,
+                fontSize: 26,
+                fontWeight: 500,
+                color: COLORS.white,
+              }}
+            >
+              Copied
+            </div>
+          </div>
+          {sweep > 0 && sweep < 1 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: 90,
+                height,
+                background: "linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,0.34), rgba(255,255,255,0))",
+                transform: `translate3d(${(-120 + 360 * sweep).toFixed(3)}px, 0px, 0px) skewX(-20deg)`,
+              }}
+            />
+          ) : null}
+        </div>
+      </div>
+    </>
+  );
+};
+
+/** First frame PRISMA is wholly hidden by the closed fan of papers. */
+const TUCKED = 2680;
+/** Behind the four papers and narrower than their closed fan. */
+const TUCK = { scale: 0.3, z: -60 } as const;
 
 const PrismaCard: FC<{ readonly frame: number }> = ({ frame }) => {
-  const { u, opacity } = dealt(frame, 0);
-  const hover = hoverAt(frame);
-  const gather = ramp(frame, 2640, 2680, smootherstep);
   const box = REGIONS.prismaDialog;
   const width = box.width * PRISMA_SCALE;
   const height = box.height * PRISMA_SCALE;
   const radius = 32 * PRISMA_SCALE;
-  const highlight = ramp(frame, 2592, 2602);
+  if (frame <= dealStart(0)) return null;
+  const u = dealt(frame, 0);
+  const { rx, z } = standAt(frame);
+  const hover = hoverAt(frame);
+  // Shrinks and falls back first, so it is behind the papers before they close over it.
+  const tuck = ramp(frame, 2640, 2664, smootherstep);
 
   return (
-    // Fades as the four files turn into papers.
     <Leaf
       pose={{
         x: 0,
-        y: lerp(lerp(90, 0, u) - HOVER.rise * hover, FAN_Y, gather),
-        z: lerp(1, 160, u) + HOVER.forward * hover * (1 - gather),
-        scale: lerp(0.3, 1, u) * lerp(1, 0.3, gather),
+        y: lerp(lerp(90, 0, u) - HOVER.rise * hover, FAN_Y - 12, tuck),
+        z: lerp(lerp(1, 160, u) + HOVER.forward * hover, TUCK.z, tuck) + z,
+        rx,
+        scale: lerp(0.3, 1, u) * TUCK.scale ** tuck,
       }}
       width={width + BLEED}
       height={height + BLEED}
-      opacity={opacity * (1 - ramp(frame, 2648, 2670))}
     >
-        <MorphRect width={width} height={height} radius={radius} fill={APP_THEME.light.window} drop={10}>
-          <PlateImage
-            src={PLATE_FILES.p18Clean}
-            x={-width / 2 - box.x * PRISMA_SCALE}
-            y={-height / 2 - box.y * PRISMA_SCALE}
-            scale={PRISMA_SCALE}
-          />
-          <div
-            style={{
-              position: "absolute",
-              left: -width / 2 + (COPY_BUTTON.x - box.x) * PRISMA_SCALE - 6,
-              top: -height / 2 + (COPY_BUTTON.y - box.y) * PRISMA_SCALE - 6,
-              width: COPY_BUTTON.width * PRISMA_SCALE + 12,
-              height: COPY_BUTTON.height * PRISMA_SCALE + 12,
-              borderRadius: 14,
-              border: `3px solid ${COLORS.blue}`,
-              boxSizing: "border-box",
-              opacity: highlight,
-            }}
-          />
-        </MorphRect>
+      <MorphRect width={width} height={height} radius={radius} fill={APP_THEME.light.window} drop={10}>
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            transformOrigin: "0 0",
+            transform: poseTransform({
+              x: -width / 2 - box.x * PRISMA_SCALE,
+              y: -height / 2 - box.y * PRISMA_SCALE,
+              scale: PRISMA_SCALE,
+            }),
+          }}
+        >
+          <PlateImage src={PLATE_FILES.p18Clean} x={0} y={0} scale={1} />
+          <CopyButton frame={frame} />
+        </div>
+      </MorphRect>
     </Leaf>
   );
 };
@@ -428,71 +606,90 @@ const Line: FC<{
   );
 };
 
-const EndCopy: FC<{ readonly frame: number }> = ({ frame }) => (
-  <>
-    <Line frame={frame} order={0} centerY={470} height={176}>
-      <span
-        style={{
-          fontFamily: FONTS.display,
-          fontSize: 148,
-          fontWeight: 600,
-          letterSpacing: "-0.03em",
-          color: COLORS.bone,
-        }}
-      >
-        Locus
-      </span>
-    </Line>
-    <Line frame={frame} order={1} centerY={596} height={56}>
-      <span style={{ fontFamily: FONTS.ui, fontSize: 44, fontWeight: 500, letterSpacing: "-0.02em", color: COLORS.bone }}>
-        Full-text screening for systematic reviews
-      </span>
-    </Line>
-    <Line frame={frame} order={2} centerY={662} height={40}>
-      <span style={{ fontFamily: FONTS.ui, fontSize: 30, fontWeight: 500, color: COLORS.boneSoft }}>
-        Open source (MIT)
-      </span>
-    </Line>
-    <Line frame={frame} order={3} centerY={772} height={76}>
-      <span
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 16,
-          height: 76,
-          padding: "0 36px 0 40px",
-          borderRadius: 38,
-          background: COLORS.blue,
-          color: COLORS.white,
-          fontFamily: FONTS.ui,
-          fontSize: 34,
-          fontWeight: 600,
-          letterSpacing: "-0.01em",
-        }}
-      >
-        github.com/ifeakinloye/locus
-        <svg width={28} height={28} viewBox="0 0 24 24" fill="none" stroke={COLORS.white} strokeWidth={2.6}>
-          <path d="M6 18 18 6M8 6h10v10" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </span>
-    </Line>
-    <Line frame={frame} order={4} centerY={884} height={38}>
-      <span
-        style={{
-          display: "flex",
-          gap: 48,
-          fontFamily: FONTS.ui,
-          fontSize: 28,
-          fontWeight: 500,
-          color: COLORS.boneSoft,
-        }}
-      >
-        <span>macOS Apple Silicon</span>
-        <span>Windows preview</span>
-      </span>
-    </Line>
-  </>
-);
+const EndCopy: FC<{ readonly frame: number }> = ({ frame }) => {
+  const sheen = ramp(frame, 2772, 2812);
+  return (
+    <>
+      <Line frame={frame} order={0} centerY={470} height={176}>
+        <span
+          style={{
+            fontFamily: FONTS.display,
+            fontSize: 148,
+            fontWeight: 600,
+            letterSpacing: "-0.03em",
+            color: COLORS.bone,
+          }}
+        >
+          Locus
+        </span>
+      </Line>
+      <Line frame={frame} order={1} centerY={596} height={56}>
+        <span style={{ fontFamily: FONTS.ui, fontSize: 44, fontWeight: 500, letterSpacing: "-0.02em", color: COLORS.bone }}>
+          Full-text screening for systematic reviews
+        </span>
+      </Line>
+      <Line frame={frame} order={2} centerY={662} height={40}>
+        <span style={{ fontFamily: FONTS.ui, fontSize: 30, fontWeight: 500, color: COLORS.boneSoft }}>
+          Open source (MIT)
+        </span>
+      </Line>
+      <Line frame={frame} order={3} centerY={772} height={76}>
+        <span
+          style={{
+            position: "relative",
+            overflow: "hidden",
+            display: "flex",
+            alignItems: "center",
+            gap: 16,
+            height: 76,
+            padding: "0 36px 0 40px",
+            borderRadius: 38,
+            background: COLORS.blue,
+            color: COLORS.white,
+            fontFamily: FONTS.ui,
+            fontSize: 34,
+            fontWeight: 600,
+            letterSpacing: "-0.01em",
+          }}
+        >
+          {/* One pass of light once the button has settled. */}
+          {sheen > 0 && sheen < 1 ? (
+            <span
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: 150,
+                height: 76,
+                background: "linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,0.30), rgba(255,255,255,0))",
+                transform: `translate3d(${(-200 + 940 * sheen).toFixed(3)}px, 0px, 0px) skewX(-20deg)`,
+              }}
+            />
+          ) : null}
+          github.com/ifeakinloye/locus
+          <svg width={28} height={28} viewBox="0 0 24 24" fill="none" stroke={COLORS.white} strokeWidth={2.6}>
+            <path d="M6 18 18 6M8 6h10v10" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </span>
+      </Line>
+      <Line frame={frame} order={4} centerY={884} height={38}>
+        <span
+          style={{
+            display: "flex",
+            gap: 48,
+            fontFamily: FONTS.ui,
+            fontSize: 28,
+            fontWeight: 500,
+            color: COLORS.boneSoft,
+          }}
+        >
+          <span>macOS Apple Silicon</span>
+          <span>Windows preview</span>
+        </span>
+      </Line>
+    </>
+  );
+};
 
 // ---------------------------------------------------------------------------
 // Beat
@@ -503,28 +700,20 @@ const ICON_SWAP = 2721;
 
 export const B7Export: FC<{ readonly frame: number }> = ({ frame }) => {
   const layered = frame < ICON_SWAP;
-  const tileIn = ramp(frame, 2668, 2688);
   const rise = ramp(frame, 2656, 2684, glide);
   const flatten = ramp(frame, 2708, 2720, smootherstep);
   const settleIn = ramp(frame, 2720, 2756, glide);
+  /** The blue page clicks home: the whole icon gives a little and springs back. */
+  const seat = 1 - 0.035 * Math.sin(Math.min(1, Math.max(0, (frame - 2720) / 9)) * Math.PI);
 
   return (
     <>
       <DarkCanvas />
 
-      {/* Fully covered by the tile from f2688. */}
-      {frame < 2692 ? <Window frame={frame} /> : null}
+      {layered ? <Window frame={frame} /> : null}
 
       {layered ? (
         <>
-          {tileIn > 0 ? (
-            <Leaf pose={{ x: ICON.x, y: ICON.y, z: 0.02 }} width={ICON_BOX} height={ICON_BOX} opacity={tileIn}>
-              <IconLayer>
-                <IconTileSvg size={ICON.size} idPrefix="b7t" />
-              </IconLayer>
-            </Leaf>
-          ) : null}
-
           <Group pose={{ x: GROUP.x, y: GROUP.y, rx: GROUP.rx * (1 - ramp(frame, 2640, 2680, smootherstep)) }}>
             {FILE_CARDS.map((card) =>
               card.slot === FRONT_SLOT ? (
@@ -533,7 +722,8 @@ export const B7Export: FC<{ readonly frame: number }> = ({ frame }) => {
                 <FileCardPlane key={card.kind} frame={frame} card={card} />
               ),
             )}
-            {frame < 2672 ? <PrismaCard frame={frame} /> : null}
+            {/* The closed fan covers it completely from f2676. */}
+            {frame < TUCKED ? <PrismaCard frame={frame} /> : null}
           </Group>
 
           {/* The L starts below the frame and settles in front of the papers. */}
@@ -558,7 +748,7 @@ export const B7Export: FC<{ readonly frame: number }> = ({ frame }) => {
           pose={{
             x: ICON.x,
             y: lerp(ICON.y, 286, settleIn),
-            scale: lerp(1, 176 / ICON.size, settleIn),
+            scale: lerp(1, 176 / ICON.size, settleIn) * seat,
           }}
           width={ICON_BOX}
           height={ICON_BOX}

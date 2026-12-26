@@ -56,6 +56,10 @@ const FACES_IN = 318;
  */
 const EXPORT_REST = { x: [588, 960, 1332], top: 852, scale: 0.8 } as const;
 
+/** A shove that peaks at 1 six frames in and is gone by 44: recoil and landing weight. */
+const shove = (t: number): number =>
+  t <= 0 ? 0 : (t / 6) * Math.exp(1 - t / 6) * (1 - ramp(t, 24, 44));
+
 function deckPose(frame: number, index: number, slot: DeckSlot, doc: BlueDocState) {
   const fan = ramp(frame, 318, 348, glide);
   const flip = ramp(frame, 318 + index * 6, 348 + index * 6, smootherstep);
@@ -66,16 +70,21 @@ function deckPose(frame: number, index: number, slot: DeckSlot, doc: BlueDocStat
     : ramp(frame, 548 + index * 4, 592 + index * 4, smootherstep);
   const back = ramp(frame, 436, 456, smootherstep);
   const rest = isFolder ? 0 : ramp(frame, 432 + index * 3, 470 + index * 3, glide);
+  // Each record that launches kicks its export up toward the viewer.
+  const kick = RECORD_SOURCES.reduce(
+    (sum, record, i) => sum + (record.kind === slot.kind ? shove(frame - (landAt(i) - 36)) : 0),
+    0,
+  );
   const restY = EXPORT_REST.top + (SOURCE_CARD.height / 2) * EXPORT_REST.scale;
 
   return {
     cx: lerp(doc.cx + slot.dx * fan, EXPORT_REST.x[index] ?? doc.cx, rest),
-    cy: lerp(doc.cy + slot.dy * fan, restY, rest) + (isFolder ? 760 : 300) * drop,
-    scale: lerp(1, EXPORT_REST.scale, rest),
+    cy: lerp(doc.cy + slot.dy * fan, restY, rest) + (isFolder ? 760 : 300) * drop - 7 * kick,
+    scale: lerp(1, EXPORT_REST.scale, rest) * (1 + 0.018 * kick),
     // Stacked 0.6 px apart, lifted toward the viewer while turning over.
-    z: doc.z - 0.6 * index + 160 * Math.sin(Math.PI * flip) - 30 * back,
+    z: doc.z - 0.6 * index + 160 * Math.sin(Math.PI * flip) - 30 * back + 20 * kick,
     ry: 180 * (1 - flip),
-    rz: slot.rz * fan * (1 - rest),
+    rz: slot.rz * fan * (1 - rest) + (index === 1 ? 1.1 : -1.1) * kick,
     flip,
     drop,
   };
@@ -235,14 +244,21 @@ const rollAt = (frame: number, index: number): number => {
 };
 
 const checkAt = (frame: number, index: number): number =>
-  ramp(frame, landAt(index) + 8, landAt(index) + 24);
+  ramp(frame, landAt(index) + 13, landAt(index) + 27);
+
+/** The paper takes the weight of its record: down 7 px and back. The pill and ring ride along. */
+const seatAt = (frame: number, index: number): number => 7 * shove(frame - landAt(index));
 
 const FlyingRecord: FC<{ readonly frame: number; readonly index: number }> = ({ frame, index }) => {
   const land = landAt(index);
   const record = RECORD_SOURCES[index];
   const slot = FOLDER_SLOTS[index];
-  const opacity = ramp(frame, land - 44, land - 34) * (1 - ramp(frame, land + 6, land + 15));
-  if (!record || !slot || opacity <= 0) return null;
+  // Grows out of its lit row while the row is still, so it needs no fade.
+  const born = ramp(frame, land - 46, land - 36);
+  // The capsule draws back to its mark, uncovering the citation, and the mark turns into the tick.
+  const retract = ramp(frame, land + 3, land + 15);
+  const close = 1 - ramp(frame, land + 13, land + 20);
+  if (!record || !slot || born <= 0 || close <= 0) return null;
   const pose = recordPose(frame, index);
 
   return (
@@ -256,17 +272,17 @@ const FlyingRecord: FC<{ readonly frame: number; readonly index: number }> = ({ 
         transformOrigin: "50% 50%",
         transform: poseTransform({
           x: pose.cx - RECORD_PILL.width / 2,
-          y: pose.cy - RECORD_PILL.height / 2,
+          y: pose.cy - RECORD_PILL.height / 2 + seatAt(frame, index),
           z: pose.z,
-          scale: pose.scale,
+          scale: pose.scale * born,
         }),
-        opacity,
       }}
     >
       <RecordPill
         record={record}
         citation={slot.paper.citation}
-        detail={1 - ramp(frame, land + 1, land + 8)}
+        retract={retract}
+        close={close}
       />
     </div>
   );
@@ -292,7 +308,7 @@ const MatchRing: FC<{ readonly frame: number; readonly index: number }> = ({ fra
         transformOrigin: "50% 50%",
         transform: poseTransform({
           x: (ROW_X[index] ?? ROW_X[0]) - width / 2 - pad,
-          y: FOOT_Y - foot / 2 - pad,
+          y: FOOT_Y - foot / 2 - pad + seatAt(frame, index),
           z: 2,
         }),
         opacity: Math.min(1, u * 5) * (1 - u),
@@ -324,7 +340,7 @@ function flightPose(frame: number, index: number, slot: FolderSlot) {
 
   return {
     cx: lerp(from.x, ROW_X[index] ?? ROW_X[0], u),
-    cy: lerp(from.y, ROW_Y, u) - 80 * arc,
+    cy: lerp(from.y, ROW_Y, u) - 80 * arc + seatAt(frame, index),
     scale: lerp(FOLDER_PAPER_SCALE, 1, u),
     ry: from.ry,
     rz: from.rz * (1 - u),

@@ -1,5 +1,4 @@
 import type { CSSProperties, FC } from "react";
-import { useVideoConfig } from "remotion";
 
 import { HERO_PAGE_SHADOW } from "../components/PaperCard";
 import {
@@ -10,15 +9,8 @@ import {
   twoAiPoseAt,
 } from "../components/TwoAiCards";
 import { appCameraAt } from "../lib/handoffs";
-import {
-  SPRING_BRACKET,
-  glide,
-  lerp,
-  poseTransform,
-  ramp,
-  settle,
-  type Pose,
-} from "../lib/motion";
+import { ringDown } from "../components/Cursor";
+import { glide, lerp, poseTransform, ramp, smootherstep, type Pose } from "../lib/motion";
 import { PAGE_STRIP_TILES, PLATE_FILES, REGIONS, type Box } from "../lib/plates";
 import { APP_THEME, COLORS, FONTS } from "../lib/tokens";
 import { AppWorld } from "../three/AppWorld";
@@ -41,6 +33,11 @@ const PERSPECTIVE = 2400;
 /** Keycaps and page leave together, then the panel peels into two at `STACKED`. */
 const EXIT = { start: 1950, end: 1996 } as const;
 const STACKED = 1996;
+/**
+ * The panel turning over into the AI 1 card. An odd number of frames on purpose: edge-on falls
+ * between two frames, so there is never one with no card in it.
+ */
+const FLIP = { start: 1954, end: 1993 } as const;
 
 const exitAt = (frame: number): number => ramp(frame, EXIT.start, EXIT.end, glide);
 
@@ -122,10 +119,71 @@ function mendezRightEdge(frame: number): number {
   return 960 + ((right - 960) * PERSPECTIVE) / (PERSPECTIVE - page.z);
 }
 
+/** Everything P17 changes on the page: two evidence highlights and the decision pill. */
+const EVIDENCE_LINES = [
+  { x: 1060, y: 538, width: 376, height: 28, start: 1876 },
+  { x: 819, y: 626, width: 308, height: 31, start: 1886 },
+] as const;
+/** The new pill and its shadow, then the pill body alone. */
+const DECISION_PATCH: Box = { x: 1160, y: 1680, width: 344, height: 92 };
+const DECISION_PILL: Box = { x: 1183, y: 1688, width: 298, height: 72 };
+/** Hides the still pill, border included, in the shadow's own tones while the body springs. */
+const DECISION_COVER: Box = { x: 1181, y: 1686, width: 302, height: 76 };
+const DECISION_SURROUND = "linear-gradient(#F8F8F8, #F9F9F9 50%, #F4F4F4)";
+
+/**
+ * The page answers the key: the pill swaps on the press and springs, then the highlights are
+ * drawn left to right. Flat children of the page, on the plate's own pixels once they finish.
+ */
+const DecisionInk: FC<{ readonly frame: number }> = ({ frame }) => {
+  if (frame < 1872) return null;
+  const { page1 } = REGIONS;
+  const spring = 1 - 0.09 * ringDown(frame - 1872, 5, 14);
+
+  return (
+    <>
+      {/* The shadow stays still and only the body springs, so no crop edge ever moves. */}
+      <Plane
+        plateSrc={PLATE_FILES.p17}
+        crop={DECISION_PATCH}
+        pose={{ x: DECISION_PATCH.x - page1.x, y: DECISION_PATCH.y - page1.y }}
+      />
+      {spring !== 1 ? (
+        <>
+          <Plane
+            width={DECISION_COVER.width}
+            height={DECISION_COVER.height}
+            pose={{ x: DECISION_COVER.x - page1.x, y: DECISION_COVER.y - page1.y }}
+            borderRadius={DECISION_COVER.height / 2}
+            background={DECISION_SURROUND}
+          />
+          <Plane
+            plateSrc={PLATE_FILES.p17}
+            crop={DECISION_PILL}
+            pose={{ x: DECISION_PILL.x - page1.x, y: DECISION_PILL.y - page1.y, scale: spring }}
+            transformOrigin="50% 50%"
+            borderRadius={DECISION_PILL.height / 2}
+          />
+        </>
+      ) : null}
+      {EVIDENCE_LINES.map(({ start, ...box }) => {
+        const u = ramp(frame, start, start + 16);
+        return u > 0 ? (
+          <Plane
+            key={box.y}
+            plateSrc={PLATE_FILES.p17}
+            crop={box}
+            pose={{ x: box.x - page1.x, y: box.y - page1.y }}
+            clipPath={`inset(0 ${((1 - u) * 100).toFixed(3)}% 0 0)`}
+          />
+        ) : null;
+      })}
+    </>
+  );
+};
+
 const MendezPage: FC<{ readonly frame: number }> = ({ frame }) => {
   const page = mendezAt(frame);
-  // Swaps on the key press; only the decision pill and the evidence highlights differ.
-  const revealed = frame >= 1872;
 
   return (
     <>
@@ -140,13 +198,14 @@ const MendezPage: FC<{ readonly frame: number }> = ({ frame }) => {
         opacity={HERO_PAGE_SHADOW.opacity * ramp(frame, 1752, 1776)}
       />
       <Plane
-        key={revealed ? "p17" : "p16"}
-        plateSrc={revealed ? PLATE_FILES.p17 : PLATE_FILES.p16}
+        plateSrc={PLATE_FILES.p16}
         crop={REGIONS.page1}
         pose={page}
         transformOrigin="50% 50%"
         borderRadius={HERO_PAGE_SHADOW.borderRadius}
-      />
+      >
+        <DecisionInk frame={frame} />
+      </Plane>
     </>
   );
 };
@@ -188,25 +247,29 @@ const EvidencePanel: FC<{ readonly frame: number }> = ({ frame }) => {
   // Lifts out of the page, then arcs toward the viewer on its way to the center.
   const z =
     lerp(lerp(-10, PANEL_REST.z, open), 0, go) + 120 * Math.sin(Math.PI * go);
-  const ry = -10 * (1 - open);
 
-  // P17 panel to the AI 1 card: resize, let the old face go, bring the new one in.
-  const morph = ramp(frame, 1956, 1986);
-  const width = lerp(PANEL.width, TWO_AI_CARD.width, morph);
-  const height = lerp(PANEL.height, TWO_AI_CARD.height, morph);
-  // Barely overlapped, so the two sets of text never read on top of each other.
-  const oldFace = 1 - ramp(frame, 1972, 1985);
-  const newFace = ramp(frame, 1982, STACKED);
+  // The panel is a card with AI 1 printed on its back. It turns over like a page, right edge
+  // toward the viewer, and swaps faces while it is edge-on and has no width.
+  const flip = ramp(frame, FLIP.start, FLIP.end, smootherstep);
+  const front = flip < 0.5;
+  const ry = -10 * (1 - open) + (front ? -180 * flip : 180 * (1 - flip));
+  // Both faces scale evenly to one shared height, so nothing is cropped and the edge never jumps.
+  const height = lerp(PANEL.height, TWO_AI_CARD.height, flip);
+  const faceScale = height / (front ? PANEL.height : TWO_AI_CARD.height);
+  // A face loses the light as it turns away from it.
+  const dim = 0.16 * Math.sin(Math.PI * flip);
 
+  const face = front ? PANEL : TWO_AI_CARD;
   const shade = 96 * ramp(frame, 1874, 1912);
   const clip = open < 1 ? { clipPath: drawerClip(edge, centerX, z, ry) } : {};
 
   return (
     <div style={groupStyle({ x: centerX, y: centerY, z, ry })}>
       <Plane
-        width={width}
-        height={height}
-        pose={centered(width, height, -1)}
+        width={face.width}
+        height={face.height}
+        pose={{ ...centered(face.width, face.height, -1), scale: faceScale }}
+        transformOrigin="50% 50%"
         borderRadius={PANEL.radius}
         boxShadow={TWO_AI_SHADOW}
         opacity={ramp(open, 0, 0.3)}
@@ -216,38 +279,29 @@ const EvidencePanel: FC<{ readonly frame: number }> = ({ frame }) => {
       {/* Mounted while the blinded cover still hides it completely. */}
       {frame >= 1860 ? (
         <Plane
-          width={width}
-          height={height}
-          pose={centered(width, height, 0)}
+          width={face.width}
+          height={face.height}
+          pose={{ ...centered(face.width, face.height, 0), scale: faceScale }}
           transformOrigin="50% 50%"
           borderRadius={PANEL.radius}
           background={APP_THEME.light.tray}
           backfaceHidden
         >
-          {newFace > 0 ? (
-            <div
-              style={{
-                position: "absolute",
-                left: (width - TWO_AI_CARD.width) / 2,
-                top: (height - TWO_AI_CARD.height) / 2,
-                opacity: newFace,
-              }}
-            >
-              <TwoAiCardFace side={1} />
-            </div>
-          ) : null}
-          {oldFace > 0 ? (
+          {front ? (
             <Plane
               plateSrc={PLATE_FILES.p17}
               crop={PANEL_CROP}
               width={PANEL.width}
               height={PANEL.height}
-              // Narrows with the card, so its right column is never cut off.
-              pose={{ x: 0, y: 0, scale: width / PANEL.width }}
+              pose={{ x: 0, y: 0 }}
               borderRadius={PANEL.radius}
               border={`1px solid ${APP_THEME.light.hairline}`}
-              opacity={oldFace}
             />
+          ) : (
+            <TwoAiCardFace side={1} />
+          )}
+          {dim > 0 ? (
+            <div style={{ position: "absolute", inset: 0, background: COLORS.ink, opacity: dim }} />
           ) : null}
         </Plane>
       ) : null}
@@ -282,12 +336,21 @@ const KEYS = [
 
 const CAP = 84;
 const KEY_Y = 850;
+/** The U key bottoms out on the f1872 keystroke and is let go at f1884. */
+const STRIKE = { down: 1869, bottom: 1872, up: 1884 } as const;
+/** Height of the cap above its base, and how far it can travel. */
+const KEY_LIP = 10;
+const KEY_TRAVEL = 8;
 
 const DecisionKeys: FC<{ readonly frame: number }> = ({ frame }) => {
-  const { fps } = useVideoConfig();
-  const down = settle(frame - 1872, fps, SPRING_BRACKET, 10);
-  const release = settle(frame - 1886, fps, SPRING_BRACKET, 16);
-  const press = down * (1 - release);
+  // Straight down, held, then a springy return that lifts just past rest.
+  const travel =
+    frame <= STRIKE.up
+      ? ramp(frame, STRIKE.down, STRIKE.bottom, (u) => u * u)
+      : ringDown(frame - STRIKE.up, 4, 14);
+  /** Blue floods the cap from under the finger. */
+  const flood = ramp(frame, STRIKE.bottom - 1, STRIKE.bottom + 7, glide);
+  const pulse = ramp(frame, STRIKE.bottom, STRIKE.bottom + 26, (u) => 1 - (1 - u) ** 3);
   const exit = exitAt(frame);
 
   return (
@@ -296,8 +359,23 @@ const DecisionKeys: FC<{ readonly frame: number }> = ({ frame }) => {
         const enter = ramp(frame, 1800 + index * 4, 1826 + index * 4, glide);
         // Starts below the frame.
         const y = KEY_Y + 330 * (1 - enter) + 360 * exit;
-        const chosen = entry.key === "U" && frame >= 1872;
-        const travel = entry.key === "U" ? press : 0;
+        const struck = entry.key === "U";
+        const t = struck ? travel : 0;
+        const blue = struck ? flood : 0;
+        const glyph = (color: string) => (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              color,
+            }}
+          >
+            {entry.key}
+          </div>
+        );
 
         return (
           <div
@@ -312,34 +390,76 @@ const DecisionKeys: FC<{ readonly frame: number }> = ({ frame }) => {
               transform: poseTransform({ x: entry.x - 880 * exit, y, z: -160 * exit, rz: -4 * exit }),
             }}
           >
-            <div
-              style={{
-                width: CAP,
-                height: CAP,
-                borderRadius: 18,
-                boxSizing: "border-box",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                background: chosen ? COLORS.blue : COLORS.white,
-                color: chosen ? COLORS.white : COLORS.ink,
-                border: `1.5px solid ${chosen ? COLORS.blue : "rgba(10, 10, 11, 0.12)"}`,
-                boxShadow: `0 ${6 - 4.5 * travel}px 0 ${chosen ? COLORS.blueDeep : "#D9D6CE"}, 0 12px 26px rgba(13, 16, 22, 0.14)`,
-                fontFamily: FONTS.ui,
-                fontSize: 40,
-                fontWeight: 600,
-                transformOrigin: "50% 50%",
-                transform: poseTransform({ x: 0, y: 6 * travel, scale: 1 - 0.04 * travel }),
-              }}
-            >
-              {entry.key}
+            {/* The base stays put on the desk: cap travel plus visible lip is always `KEY_LIP`. */}
+            <div style={{ position: "relative", width: CAP, height: CAP }}>
+              {struck && pulse > 0 && pulse < 1 ? (
+                <div
+                  style={{
+                    position: "absolute",
+                    inset: -30 * pulse,
+                    borderRadius: 18 + 30 * pulse,
+                    border: `${(4 - 3 * pulse).toFixed(3)}px solid ${COLORS.blueBright}`,
+                    opacity: 0.8 * (1 - pulse),
+                  }}
+                />
+              ) : null}
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  borderRadius: 18,
+                  transform: poseTransform({ x: 0, y: KEY_LIP }),
+                  background: `color-mix(in srgb, ${COLORS.blueDeep} ${(100 * blue).toFixed(2)}%, #D3D0C7)`,
+                  boxShadow:
+                    `0 ${(3 - 1.5 * t).toFixed(3)}px ${(6 - 2 * t).toFixed(3)}px rgba(13, 16, 22, 0.16), ` +
+                    `0 ${(14 - 9 * t).toFixed(3)}px ${(28 - 16 * t).toFixed(3)}px rgba(13, 16, 22, 0.16)`,
+                }}
+              />
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  borderRadius: 18,
+                  overflow: "hidden",
+                  background: COLORS.white,
+                  fontFamily: FONTS.ui,
+                  fontSize: 40,
+                  fontWeight: 600,
+                  transform: poseTransform({ x: 0, y: KEY_TRAVEL * t }),
+                }}
+              >
+                {glyph(COLORS.ink)}
+                {blue > 0 ? (
+                  <div
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      background: COLORS.blue,
+                      clipPath: `circle(${(22 + 40 * blue).toFixed(3)}px at 50% 50%)`,
+                    }}
+                  >
+                    {glyph(COLORS.white)}
+                  </div>
+                ) : null}
+                {/* Edge, and the dish catching light along its top until the key goes down. */}
+                <div
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    borderRadius: 18,
+                    boxShadow:
+                      `inset 0 0 0 1.5px rgba(10, 10, 11, ${(0.12 * (1 - blue)).toFixed(4)}), ` +
+                      `inset 0 2px 0 rgba(255, 255, 255, ${(0.35 * (1 - 0.8 * Math.max(0, t))).toFixed(4)})`,
+                  }}
+                />
+              </div>
             </div>
             <div
               style={{
                 fontFamily: FONTS.ui,
                 fontSize: 30,
                 fontWeight: 600,
-                color: chosen ? COLORS.blue : COLORS.inkSoft,
+                color: `color-mix(in srgb, ${COLORS.blue} ${(100 * blue).toFixed(2)}%, ${COLORS.inkSoft})`,
               }}
             >
               {entry.label}

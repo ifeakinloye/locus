@@ -6,7 +6,7 @@
 import type { FC, ReactNode } from "react";
 
 import { CanvasBackdrop } from "../components/CanvasBackdrop";
-import { Cursor } from "../components/Cursor";
+import { Cursor, cursorFeel, hoverAt, pressAt, type CursorFeelScript, type HoverWindow } from "../components/Cursor";
 import { atDepth, FRAME_LAYER, Leaf, MorphRect, PlateImage } from "../components/ExportCard";
 import { ProviderGlyph, type ProviderId } from "../components/ProviderTiles";
 import {
@@ -20,21 +20,18 @@ import {
 } from "../components/TwoAiCards";
 import { DARK_WINDOW_JOIN } from "../lib/handoffs";
 import {
+  EASE,
   glide,
-  interpolateCursor,
   lerp,
   poseTransform,
   ramp,
-  settle,
   smootherstep,
   smoothstep,
-  SPRING_SNAPPY,
-  type CursorScript,
+  type Point,
 } from "../lib/motion";
 import { PLATE_FILES, PLATE_SIZE, REGIONS, type Box } from "../lib/plates";
 import { ZERO_BYTES_COPY } from "../lib/timeline";
 import { APP_THEME, COLORS, FONTS } from "../lib/tokens";
-import { VIDEO } from "../lib/video";
 import { Plane } from "../three/Plane";
 
 const CARD_FILL = APP_THEME.light.card;
@@ -61,6 +58,11 @@ const FAN_CARDS = {
   openrouter: { angle: 17, z: 0.2, delay: 8, exit: 34, label: "OpenRouter" },
 } as const satisfies Record<ProviderId, { angle: number; z: number; delay: number; exit: number; label: string }>;
 
+/** The pointer on Local: it rises to meet it, its neighbours lean away, the click pushes it in. */
+const LOCAL_HOVER: HoverWindow = { enter: 2220, arrive: 2232, leave: 2250, gone: 2264 };
+const LOCAL_CLICK = 2240;
+const hoverLocal = (frame: number): number => hoverAt(frame, LOCAL_HOVER);
+
 interface CardState {
   /** Screen position of the card center. */
   readonly x: number;
@@ -83,13 +85,15 @@ function fanCardAt(frame: number, id: ProviderId): CardState {
   const open = picked ? ramp(frame, 2244, 2278, smootherstep) : 0;
   const tuck = picked ? ramp(frame, 2248, 2290, smootherstep) : 0;
 
-  const spread = card.angle * sweep + (card.angle / 17) * 0.8 * breathe;
+  const hover = hoverLocal(frame);
+  const yielded = Math.sign(card.angle) * 1.1 * hover;
+  const spread = card.angle * sweep + (card.angle / 17) * 0.8 * breathe + yielded;
   const angle = lerp(spread, card.exit, open);
   const rad = (angle * Math.PI) / 180;
   const radius = FAN.radius - FAN.stackDrop * (1 - sweep);
   return {
     x: PIVOT.x + radius * Math.sin(rad),
-    y: PIVOT.y - radius * Math.cos(rad) - 4 * breathe + 720 * tuck,
+    y: PIVOT.y - radius * Math.cos(rad) - 4 * breathe + 720 * tuck - (picked ? 0 : 14 * hover),
     // Siblings drop behind the growing Local card before it comes down to z 0.
     z: card.z - (picked ? 140 * ramp(frame, 2244, 2254) : 0),
     rx: 0,
@@ -97,10 +101,19 @@ function fanCardAt(frame: number, id: ProviderId): CardState {
   };
 }
 
-/** Claude and Local arrive from the AI cards; the other three wait in the stack. */
+/** Claude and Local arrive from the AI cards; the other three ride hidden under Local. */
 function cardAt(frame: number, id: ProviderId): CardState {
   const fan = fanCardAt(frame, id);
-  if (id !== "claude" && id !== "local") return fan;
+  if (id !== "claude" && id !== "local") {
+    const local = cardAt(frame, "local");
+    const home = fanCardAt(frame, "local");
+    return {
+      ...fan,
+      x: fan.x + local.x - home.x,
+      y: fan.y + local.y - home.y,
+      rx: local.rx,
+    };
+  }
 
   const join = twoAiPoseAt(frame);
   const move = ramp(frame, 2112, 2150, smootherstep);
@@ -220,8 +233,9 @@ const CardFace: FC<{
   readonly width: number;
   readonly height: number;
   readonly radius: number;
-}> = ({ id, width, height, radius }) => (
-  <MorphRect width={width} height={height} radius={radius} fill={CARD_FILL}>
+  readonly shadow?: number;
+}> = ({ id, width, height, radius, shadow = 1 }) => (
+  <MorphRect width={width} height={height} radius={radius} fill={CARD_FILL} shadow={shadow}>
     <CardMark id={id} height={height} />
     <CardRim width={width} height={height} radius={radius} />
   </MorphRect>
@@ -240,14 +254,15 @@ const TurningCard: FC<{ readonly frame: number; readonly id: "claude" | "local";
   const join = twoAiPoseAt(frame);
   const state = cardAt(frame, id);
   const turn = ramp(frame, 2112, TURNED, smootherstep);
-  const move = ramp(frame, 2112, 2150, smootherstep);
+  // Finished by the f2140 swap to a flat card, which has this exact size.
+  const size = ramp(frame, 2112, TURNED, smootherstep);
   const startRy = side === 1 ? join.ryLeft : join.ryRight;
   // The provider card is on the back, so the AI card ends half a turn round.
   const endRy = side === 1 ? 180 : -180;
 
-  const width = lerp(TWO_AI_CARD.width, PLAYING_CARD.width, move);
-  const height = lerp(TWO_AI_CARD.height, PLAYING_CARD.height, move);
-  const radius = lerp(TWO_AI_CARD.radius, PLAYING_CARD.radius, move);
+  const width = lerp(TWO_AI_CARD.width, PLAYING_CARD.width, size);
+  const height = lerp(TWO_AI_CARD.height, PLAYING_CARD.height, size);
+  const radius = lerp(TWO_AI_CARD.radius, PLAYING_CARD.radius, size);
   // The face shrinks uniformly; it is edge-on before its shape matters.
   const fit = Math.min(width / TWO_AI_CARD.width, height / TWO_AI_CARD.height);
 
@@ -281,17 +296,19 @@ const TurningCard: FC<{ readonly frame: number; readonly id: "claude" | "local";
 /** A provider card lying flat in the stack or the fan. */
 const FanCard: FC<{ readonly frame: number; readonly id: ProviderId }> = ({ frame, id }) => {
   const state = cardAt(frame, id);
-  // The three that are not AI cards come up underneath the deck as it closes.
-  const opacity = id === "claude" || id === "local" ? 1 : ramp(frame, 2140, 2152);
   return (
     <Group x={960} y={state.y} rx={state.rx}>
       <Leaf
-        opacity={opacity}
         pose={{ x: state.x - 960, y: 0, z: state.z, rz: state.rz }}
         width={PLAYING_CARD.width + BLEED.x}
         height={PLAYING_CARD.height + BLEED.y}
       >
-        <CardFace id={id} {...PLAYING_CARD} />
+        {/* Hidden under Local, a card casts nothing: five stacked shadows would jump at f2140. */}
+        <CardFace
+          id={id}
+          {...PLAYING_CARD}
+          shadow={id === "claude" ? 1 : ramp(frame, TURNED, TURNED + 24)}
+        />
       </Leaf>
     </Group>
   );
@@ -367,7 +384,8 @@ function modelShapeAt(frame: number): ModelShape {
   const originX = lerp(fromX, DARK_WINDOW_JOIN.centerX - DARK_WINDOW_JOIN.width / 2, along);
   const originY = lerp(fromY, DARK_WINDOW_JOIN.top, along);
 
-  const toDialog = ramp(frame, 2376, 2408, smootherstep);
+  // The sheet is whole before the window unfolds from behind it.
+  const toDialog = ramp(frame, 2376, 2404, smootherstep);
   const toWindow = ramp(frame, 2398, 2434, smootherstep);
   const clip = lerpBox(lerpBox(CARD, REGIONS.settingsDialog, toDialog), WINDOW, toWindow);
   const clipRadius = lerp(lerp(RADIUS.card, RADIUS.dialog, toDialog), RADIUS.window, toWindow);
@@ -422,50 +440,231 @@ const ModelHighlight: FC<{ readonly frame: number; readonly shape: ModelShape }>
   );
 };
 
-const ModelWindow: FC<{ readonly frame: number }> = ({ frame }) => {
-  const shape = modelShapeAt(frame);
-  const press =
-    settle(frame - 2234, VIDEO.fps, SPRING_SNAPPY, 6) - settle(frame - 2242, VIDEO.fps, SPRING_SNAPPY, 14);
-  const plates = ramp(frame, 2248, 2272);
-  const workspace = ramp(frame, 2424, 2448);
-  const { clip, scale, plateX, plateY } = shape;
+// Local's own mark becomes the monitor in the list header; the rows are wiped in under it.
 
+/** The header's monitor glyph on P13: a 24-unit lucide icon at 32 plate px. */
+const HEADER_ICON = { cx: 1145, cy: 517, size: 32 } as const;
+/** Text bands of the model list on P13, uncovered top to bottom. */
+const LIST_BANDS = [
+  { y: 461, height: 109, start: 2266 },
+  { y: 602, height: 66, start: 2268 },
+  { y: 674, height: 66, start: 2270 },
+  { y: 746, height: 66, start: 2272 },
+  { y: 818, height: 66, start: 2274 },
+] as const;
+const BAND_FRAMES = 14;
+const LIST_READY = 2288;
+const ICON_LANDS = 2270;
+
+const LocalMark: FC<{ readonly frame: number; readonly shape: ModelShape }> = ({ frame, shape }) => {
+  if (frame >= LIST_READY) return null;
+  const u = ramp(frame, 2244, ICON_LANDS, glide);
+  const size = lerp(84, HEADER_ICON.size * shape.scale, u);
+  const x = lerp(0, shape.plateX + HEADER_ICON.cx * shape.scale, u);
+  const y = lerp(-24, shape.plateY + HEADER_ICON.cy * shape.scale, u);
+  // The word drops out through the card's bottom edge.
+  const drop = ramp(frame, 2244, 2258, (t) => t * t);
   return (
-    <Group x={shape.cx} y={shape.cy} rx={shape.rx}>
-      <Leaf
-        pose={{ x: 0, y: 0, z: shape.z, scale: 1 - 0.05 * press }}
-        width={shape.width + BLEED.x}
-        height={shape.height + BLEED.y}
+    <>
+      <svg
+        width={84}
+        height={84}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke={`color-mix(in srgb, ${COLORS.ink} ${(100 * u).toFixed(2)}%, ${COLORS.blue})`}
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        style={{
+          position: "absolute",
+          left: -42,
+          top: -42,
+          transformOrigin: "50% 50%",
+          transform: poseTransform({ x, y, scale: size / 84 }),
+        }}
       >
-        <MorphRect width={shape.width} height={shape.height} radius={shape.radius} fill={CARD_FILL}>
-          {/* The visible plate region, rounded like the card, dialog or window it shows. */}
+        <rect width="20" height="14" x="2" y="3" rx="2" />
+        <path d="M8 21h8" />
+        <path d="M12 17v4" />
+      </svg>
+      {drop < 1 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: -PLAYING_CARD.width / 2,
+            width: PLAYING_CARD.width,
+            top: PLAYING_CARD.height / 2 - 66,
+            textAlign: "center",
+            fontFamily: FONTS.ui,
+            fontSize: 28,
+            lineHeight: "34px",
+            fontWeight: 500,
+            color: COLORS.ink,
+            transform: poseTransform({ x: 0, y: (shape.height / 2 - PLAYING_CARD.height / 2 + 80) * drop }),
+          }}
+        >
+          {FAN_CARDS.local.label}
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+/** Card-colored covers that slide off the list, left to right. The plate below never moves. */
+const ListCovers: FC<{ readonly frame: number }> = ({ frame }) => {
+  if (frame >= LIST_READY) return null;
+  return (
+    <>
+      {/* Header rule, row tops and gaps: hidden until the first bands are open. */}
+      {LIST_BANDS.map(({ y, height, start }) => {
+        const u = ramp(frame, start, start + BAND_FRAMES);
+        return (
           <div
+            key={y}
             style={{
               position: "absolute",
               left: 0,
               top: 0,
-              width: clip.width * scale,
-              height: clip.height * scale,
-              borderRadius: shape.clipRadius * scale,
-              overflow: "hidden",
-              transformOrigin: "0 0",
-              transform: poseTransform({ x: plateX + clip.x * scale, y: plateY + clip.y * scale }),
-              opacity: plates,
+              width: CARD.width,
+              height: height + 6,
+              background: CARD_FILL,
+              clipPath: `inset(0 0 0 ${(100 * u).toFixed(3)}%)`,
+              transform: poseTransform({ x: CARD.x, y: y - 3 }),
             }}
-          >
-            {/* Covered by the light workspace once it is fully in. */}
-            {workspace < 1 ? (
-              <PlateImage src={PLATE_FILES.p13} x={-clip.x * scale} y={-clip.y * scale} scale={scale} />
-            ) : null}
-            <PlateImage
-              src={PLATE_FILES.p19Light}
-              x={-clip.x * scale}
-              y={-clip.y * scale}
-              scale={scale}
-              opacity={workspace}
-            />
-          </div>
+          />
+        );
+      })}
+      {/* The plate's own glyph waits under a patch until the travelling one lands on it. */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 40,
+          height: 40,
+          background: CARD_FILL,
+          transform: poseTransform({ x: HEADER_ICON.cx - 20, y: HEADER_ICON.cy - 20 }),
+        }}
+      />
+    </>
+  );
+};
+
+// Settings is a real sheet over the real window.
+
+/** P13's dialog including its 1 px edge. */
+const DIALOG: Box = { x: 580, y: 300, width: 1720, height: 1200 };
+/** P13 behind the dialog is P19 under exactly this much black. */
+const SCRIM = 0.14;
+const DISMISS = { start: 2422, end: 2448 } as const;
+
+/** Drawn in plate pixels inside the window shape, which clips the sheet as it leaves. */
+const SettingsSheet: FC<{ readonly frame: number }> = ({ frame }) => {
+  // Eases off its rest, then falls away: under the window's bottom edge by f2448.
+  const u = ramp(frame, DISMISS.start, DISMISS.end, (t) => t * t * (2.2 - 1.2 * t));
+  if (u >= 1) return null;
+  const scale = 1 - 0.08 * ramp(frame, DISMISS.start, DISMISS.start + 14);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: DIALOG.width,
+        height: DIALOG.height,
+        transformOrigin: "50% 50%",
+        transform: poseTransform({ x: DIALOG.x, y: DIALOG.y + 1580 * u, scale }),
+        borderRadius: RADIUS.dialog,
+        boxShadow: "0 4px 12px rgba(0, 0, 0, 0.10), 0 24px 80px rgba(0, 0, 0, 0.16)",
+      }}
+    >
+      <div style={{ position: "absolute", inset: 0, borderRadius: RADIUS.dialog, overflow: "hidden" }}>
+        <PlateImage src={PLATE_FILES.p13} x={-DIALOG.x} y={-DIALOG.y} scale={1} />
+      </div>
+    </div>
+  );
+};
+
+const ModelWindow: FC<{ readonly frame: number }> = ({ frame }) => {
+  const shape = modelShapeAt(frame);
+  const hover = hoverLocal(frame);
+  const press = pressAt(frame, LOCAL_CLICK, 5, 14);
+  const flash = frame < LOCAL_CLICK ? 0 : 1 - ramp(frame, LOCAL_CLICK, LOCAL_CLICK + 12);
+  const { clip, scale, plateX, plateY } = shape;
+  const lift = ramp(frame, DISMISS.start, DISMISS.end - 4);
+
+  return (
+    <Group x={shape.cx} y={shape.cy} rx={shape.rx}>
+      <Leaf
+        pose={{ x: 0, y: 0, z: shape.z + 30 * hover, scale: 1 + 0.045 * hover - 0.075 * press }}
+        width={shape.width + BLEED.x}
+        height={shape.height + BLEED.y}
+      >
+        <MorphRect
+          width={shape.width}
+          height={shape.height}
+          radius={shape.radius}
+          fill={CARD_FILL}
+          drop={16 + 12 * Math.max(0, hover - press)}
+        >
+          {/* The visible plate region, rounded like the card, dialog or window it shows. */}
+          {frame >= 2244 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: clip.width * scale,
+                height: clip.height * scale,
+                borderRadius: shape.clipRadius * scale,
+                overflow: "hidden",
+                transformOrigin: "0 0",
+                transform: poseTransform({ x: plateX + clip.x * scale, y: plateY + clip.y * scale }),
+              }}
+            >
+              <div
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  width: PLATE_SIZE.width,
+                  height: PLATE_SIZE.height,
+                  transformOrigin: "0 0",
+                  transform: poseTransform({ x: -clip.x * scale, y: -clip.y * scale, scale }),
+                }}
+              >
+                {frame >= 2376 ? (
+                  <>
+                    <PlateImage src={PLATE_FILES.p19Light} x={0} y={0} scale={1} />
+                    {lift < 1 ? (
+                      <div style={{ position: "absolute", inset: 0, background: "#000", opacity: SCRIM * (1 - lift) }} />
+                    ) : null}
+                    <SettingsSheet frame={frame} />
+                  </>
+                ) : (
+                  <PlateImage src={PLATE_FILES.p13} x={0} y={0} scale={1} />
+                )}
+                <ListCovers frame={frame} />
+              </div>
+            </div>
+          ) : null}
+          <LocalMark frame={frame} shape={shape} />
           <ModelHighlight frame={frame} shape={shape} />
+          {hover > 0 || flash > 0 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: -shape.width / 2,
+                top: -shape.height / 2,
+                width: shape.width,
+                height: shape.height,
+                borderRadius: shape.radius,
+                boxSizing: "border-box",
+                border: `${(3 * hover).toFixed(3)}px solid ${COLORS.blue}`,
+                background: `rgba(37, 99, 235, ${(0.04 * hover + 0.14 * flash * (frame >= LOCAL_CLICK ? 1 : 0)).toFixed(4)})`,
+              }}
+            />
+          ) : null}
           {frame < 2264 ? (
             <CardRim
               width={shape.width}
@@ -475,7 +674,6 @@ const ModelWindow: FC<{ readonly frame: number }> = ({ frame }) => {
             />
           ) : null}
         </MorphRect>
-        <CardMark id="local" height={PLAYING_CARD.height} opacity={1 - ramp(frame, 2244, 2258)} />
       </Leaf>
     </Group>
   );
@@ -508,14 +706,27 @@ const DarkJoinWindow: FC = () => (
 // Beat
 // ---------------------------------------------------------------------------
 
+const LOCAL_TIP: Point = { x: 1008, y: 654 };
+
+/** One hand-like stroke with a slight sideways bow. */
+const stroke = (a: Point, b: Point, u: number): Point => {
+  const bow = Math.sin(Math.PI * u) * 0.06;
+  return {
+    x: a.x + (b.x - a.x) * u - (b.y - a.y) * bow,
+    y: a.y + (b.y - a.y) * u + (b.x - a.x) * bow,
+  };
+};
+
 /** Enters from below the frame, presses Local at f2240, then leaves downward. */
-const CURSOR: CursorScript = {
-  start: { x: 1500, y: 1180 },
-  actions: [
-    { kind: "move", startFrame: 2176, durationInFrames: 52, to: { x: 1008, y: 654 } },
-    { kind: "click", frame: 2240 },
-    { kind: "move", startFrame: 2252, durationInFrames: 40, to: { x: 1260, y: 1200 } },
-  ],
+const CURSOR: CursorFeelScript = {
+  at: (frame) =>
+    stroke(
+      stroke({ x: 1500, y: 1180 }, LOCAL_TIP, ramp(frame, 2176, 2230, EASE.cursor)),
+      { x: 1260, y: 1220 },
+      ramp(frame, 2252, 2292, smootherstep),
+    ),
+  hovers: [LOCAL_HOVER],
+  clicks: [{ frame: LOCAL_CLICK, at: () => LOCAL_TIP }],
 };
 
 export const B6YourAi: FC<{ readonly frame: number }> = ({ frame }) => {
@@ -548,9 +759,8 @@ export const B6YourAi: FC<{ readonly frame: number }> = ({ frame }) => {
       {/* The siblings are tucked below the frame by f2290. */}
       {frame < 2292 ? (
         <>
-          {STACKED.map((id) => (
-            <FanCard key={id} frame={frame} id={id} />
-          ))}
+          {/* Mounted once Local is flat and covers them completely. */}
+          {turning ? null : STACKED.map((id) => <FanCard key={id} frame={frame} id={id} />)}
           {/* f2140 swaps each turned card for a flat one on identical pixels. */}
           {turning ? <TurningCard frame={frame} id="claude" side={1} /> : <FanCard frame={frame} id="claude" />}
         </>
@@ -561,7 +771,7 @@ export const B6YourAi: FC<{ readonly frame: number }> = ({ frame }) => {
       {/* Off screen at both ends. */}
       {frame >= 2176 && frame < 2294 ? (
         <div style={{ ...FRAME_LAYER, transform: atDepth(60) }}>
-          <Cursor state={interpolateCursor(frame, VIDEO.fps, CURSOR)} size={46} />
+          <Cursor state={cursorFeel(frame, CURSOR)} size={58} />
         </div>
       ) : null}
 

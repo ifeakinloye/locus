@@ -6,16 +6,13 @@
  */
 import type { FC } from "react";
 
-import { Cursor } from "../components/Cursor";
+import { Cursor, cursorFeel, type CursorFeel, type HoverWindow } from "../components/Cursor";
 import { VerdictRows } from "../components/VerdictRows";
 import { appCameraAt, type AppCameraState } from "../lib/handoffs";
 import {
   glide,
-  interpolateCursor,
   poseTransform,
   ramp,
-  type CursorScript,
-  type CursorState,
   type Point,
 } from "../lib/motion";
 import { COLORS, FONTS } from "../lib/tokens";
@@ -35,13 +32,11 @@ const CHIP_P1: Point = { x: 2270.3, y: 207.7 };
 const ENTRY: Point = { x: 1760, y: 1160 };
 const REST: Point = { x: 1580, y: 720 };
 
-const CLICKS: CursorScript = {
-  start: { x: 0, y: 0 },
-  actions: [
-    { kind: "click", frame: 1120 },
-    { kind: "click", frame: 1368 },
-  ],
-};
+/** The pointer swells as it lands on a target. The chip never lets go: the pan carries it off. */
+const HOVERS: readonly HoverWindow[] = [
+  { enter: 1102, arrive: 1112, leave: 1130, gone: 1142 },
+  { enter: 1350, arrive: 1360, leave: 9000, gone: 9001 },
+];
 
 /** World to screen while the camera is square-on, which it is for all of B4. */
 const project = (camera: AppCameraState, p: Point): Point => ({
@@ -58,34 +53,34 @@ const travel = (a: Point, b: Point, u: number, bow: number): Point => {
   };
 };
 
-function cursorAt(frame: number, camera: AppCameraState): CursorState {
+function tipAt(frame: number): Point {
+  const camera = appCameraAt(frame);
   const analyze = project(camera, ANALYZE);
   const chip = project(camera, CHIP_P1);
 
   // Targets are re-projected every frame, so an arrived cursor stays fixed to the world.
   let position = travel(ENTRY, analyze, ramp(frame, 1060, 1112, glide), 0.06);
   position = travel(position, REST, ramp(frame, 1130, 1172, glide), 0.05);
-  position = travel(position, chip, ramp(frame, 1318, 1360, glide), 0.06);
-
-  const press = interpolateCursor(frame, VIDEO.fps, CLICKS);
-  const pressedAt = frame < 1318 ? analyze : chip;
-  return {
-    ...press,
-    position,
-    ripples: press.ripples.map((ripple) => ({ ...ripple, at: pressedAt })),
-  };
+  return travel(position, chip, ramp(frame, 1318, 1360, glide), 0.06);
 }
+
+const cursorAt = (frame: number): CursorFeel =>
+  cursorFeel(frame, {
+    at: tipAt,
+    hovers: HOVERS,
+    clicks: [
+      { frame: 1120, at: (f) => project(appCameraAt(f), ANALYZE) },
+      { frame: 1368, at: (f) => project(appCameraAt(f), CHIP_P1) },
+    ],
+  });
 
 /** In front of the verdict labels' 70 px arc, with perspective cancelled out exactly. */
 const CURSOR_Z = 160;
 const CURSOR_SCALE = (2400 - CURSOR_Z) / 2400;
 
-const CursorLayer: FC<{ readonly frame: number; readonly camera: AppCameraState }> = ({
-  frame,
-  camera,
-}) => {
+const CursorLayer: FC<{ readonly frame: number }> = ({ frame }) => {
   if (frame < 1060) return null; // enters from below the frame
-  const state = cursorAt(frame, camera);
+  const state = cursorAt(frame);
   if (state.position.x > VIDEO.width + 60) return null; // left with the panel during the pan
 
   return (
@@ -105,7 +100,7 @@ const CursorLayer: FC<{ readonly frame: number; readonly camera: AppCameraState 
         }),
       }}
     >
-      <Cursor state={state} size={44} />
+      <Cursor state={state} size={56} />
     </div>
   );
 };
@@ -157,7 +152,7 @@ export const B4Verify: FC<{ readonly frame: number }> = ({ frame }) => {
         {chrome ? <VerdictRows frame={frame} /> : null}
       </AppWorld>
       <SampleCaption frame={frame} />
-      <CursorLayer frame={frame} camera={camera} />
+      <CursorLayer frame={frame} />
     </>
   );
 };

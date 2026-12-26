@@ -21,6 +21,8 @@ export const BlueDoc: FC<{
   readonly rz?: number;
   readonly opacity?: number;
   readonly backfaceHidden?: boolean;
+  /** 0 to 1: a band of light crossing the page. Outside the page at both ends, so it never fades. */
+  readonly sheen?: number;
 }> = ({
   state,
   idPrefix = "bdoc",
@@ -29,7 +31,9 @@ export const BlueDoc: FC<{
   rz = 0,
   opacity = 1,
   backfaceHidden = false,
+  sheen: sheenIn = 0,
 }) => {
+  const sheen = sheenIn % 1;
   const { cx, cy, z, width, height, radius, linesOpacity } = state;
   const x0 = (CANVAS_W - width) / 2;
   const y0 = (CANVAS_H - height) / 2;
@@ -38,6 +42,9 @@ export const BlueDoc: FC<{
   const line1W = width * 0.41;
   const line2W = width * 0.66;
   const line3W = width * 0.52;
+  const band = 190;
+  const lean = height * 0.45;
+  const bandX = x0 - band - lean + (width + band + lean) * sheen;
 
   return (
     <div
@@ -82,6 +89,14 @@ export const BlueDoc: FC<{
           <filter id={`${idPrefix}-shadow`} x="-35%" y="-60%" width="170%" height="220%">
             <feDropShadow dx="0" dy="16" stdDeviation="20" floodColor="#0F172A" floodOpacity="0.22" />
           </filter>
+          <linearGradient id={`${idPrefix}-sheen`}>
+            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0" />
+            <stop offset="55%" stopColor="#FFFFFF" stopOpacity="0.34" />
+            <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+          </linearGradient>
+          <clipPath id={`${idPrefix}-page`}>
+            <rect x={x0} y={y0} width={width} height={height} rx={radius} ry={radius} />
+          </clipPath>
         </defs>
 
         <rect
@@ -94,6 +109,17 @@ export const BlueDoc: FC<{
           fill={`url(#${idPrefix}-fill)`}
           filter={`url(#${idPrefix}-shadow)`}
         />
+        {sheen > 0 && sheen < 1 ? (
+          <g clipPath={`url(#${idPrefix}-page)`}>
+            {/* Skewed as a rect, so the gradient leans with it and no edge shows. */}
+            <rect
+              width={band}
+              height={height}
+              fill={`url(#${idPrefix}-sheen)`}
+              transform={`translate(${bandX + lean} ${y0}) skewX(${(-Math.atan(lean / height) * 180) / Math.PI})`}
+            />
+          </g>
+        ) : null}
         <rect
           x={x0 + 1.5}
           y={y0 + 1.5}

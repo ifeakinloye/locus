@@ -116,6 +116,8 @@ const IntroPage: FC<{ readonly frame: number }> = ({ frame }) => {
       }}
       rx={icon.rx}
       ry={icon.ry}
+      // One pass of light as the block lands, one after it widens.
+      sheen={ramp(frame, 112, 158) + ramp(frame, 220, 266)}
     />
   );
 };
@@ -193,16 +195,24 @@ const Words: FC<{
   </div>
 );
 
-/** Ink line above the block. h1 leaves before h2 arrives, so they never overlap. */
-const TopLine: FC<{
-  readonly text: string;
-  readonly frame: number;
-  readonly inFrame: number;
-  readonly outFrom: number;
-  readonly outTo: number;
-}> = ({ text, frame, inFrame, outFrom, outTo }) => {
-  const out = ramp(frame, outFrom, outTo, smootherstep);
-  if (frame < inFrame || out >= 1) return null;
+/** Lines of the headline turned past: h1 to h2, then h2 out before the block becomes a card. */
+const rollAt = (frame: number): number =>
+  ramp(frame, 186, 218, smootherstep) + ramp(frame, 282, 298, smootherstep);
+
+/**
+ * Ink line above the block. It turns on the same roll as the white text, so the next line rises
+ * from behind the block's top edge. The old one leaves through a soft edge above.
+ */
+const TopLine: FC<{ readonly frame: number }> = ({ frame }) => {
+  const roll = rollAt(frame);
+  if (frame < 84 || roll >= 2) return null;
+
+  // The plane itself rolls and its window counter-moves. Rolling text inside a still, masked
+  // box snaps it to whole pixels, which shows as a jolt at each end of the ease.
+  const top = BLOCK_TEXT.height * roll;
+  const window =
+    `linear-gradient(to bottom, transparent ${top.toFixed(3)}px, #000 ${(top + 44).toFixed(3)}px, ` +
+    `#000 ${(top + BLOCK_TEXT.height).toFixed(3)}px, transparent ${(top + BLOCK_TEXT.height).toFixed(3)}px)`;
 
   return (
     <div
@@ -211,23 +221,25 @@ const TopLine: FC<{
         left: 0,
         top: 0,
         width: 1920,
-        height: BLOCK_TEXT.height,
-        transform: poseTransform({ x: 0, y: LINE1_CENTER_Y - BLOCK_TEXT.height / 2 - 16 * out }),
-        opacity: 1 - out,
+        height: BLOCK_TEXT.height * 2,
+        maskImage: window,
+        WebkitMaskImage: window,
+        transform: poseTransform({ x: 0, y: LINE1_CENTER_Y - BLOCK_TEXT.height / 2 - top }),
       }}
     >
-      <Words text={text} frame={frame} inFrame={inFrame} color={COLORS.ink} />
+      <Words text={INTRO_COPY.h1Line1} frame={frame} inFrame={84} color={COLORS.ink} />
+      {/* Outside the window until the roll, so it is fully covered while its words rise. */}
+      <Words text={INTRO_COPY.h2Line1} frame={frame} inFrame={140} color={COLORS.ink} />
     </div>
   );
 };
 
 /** White highlight text, clipped to the block and rolling from h1 to h2 inside it. */
 const BlockText: FC<{ readonly frame: number }> = ({ frame }) => {
-  const out = ramp(frame, 286, 298, smootherstep);
-  if (frame < 92 || out >= 1) return null;
+  const roll = rollAt(frame);
+  if (frame < 92 || roll >= 2) return null;
 
   const doc = blueDocAt(frame);
-  const roll = ramp(frame, 186, 218, smootherstep);
   const insetX = Math.max(0, (BLOCK_TEXT.width - doc.width) / 2);
   const insetY = Math.max(0, (BLOCK_TEXT.height - doc.height) / 2);
   // While the block is still growing into its h1 width, the text shrinks with it so no glyph
@@ -248,7 +260,6 @@ const BlockText: FC<{ readonly frame: number }> = ({ frame }) => {
           z: doc.z + 0.5,
         }),
         clipPath: `inset(${insetY.toFixed(3)}px ${insetX.toFixed(3)}px round ${doc.radius.toFixed(3)}px)`,
-        opacity: 1 - out,
       }}
     >
       <div
@@ -256,7 +267,7 @@ const BlockText: FC<{ readonly frame: number }> = ({ frame }) => {
           transformOrigin: `50% ${BLOCK_TEXT.height / 2}px`,
           transform: poseTransform({
             x: 0,
-            y: (-BLOCK_TEXT.height * roll - 16 * out) * fit,
+            y: -BLOCK_TEXT.height * roll * fit,
             scale: fit,
           }),
         }}
@@ -275,8 +286,7 @@ export const B1Intro: FC<{ readonly frame: number }> = ({ frame }) => (
     <Wordmark frame={frame} />
     <IntroIcon frame={frame} />
     <IntroPage frame={frame} />
-    <TopLine text={INTRO_COPY.h1Line1} frame={frame} inFrame={84} outFrom={172} outTo={186} />
-    <TopLine text={INTRO_COPY.h2Line1} frame={frame} inFrame={192} outFrom={286} outTo={298} />
+    <TopLine frame={frame} />
     <BlockText frame={frame} />
   </>
 );

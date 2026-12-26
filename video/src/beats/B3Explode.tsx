@@ -6,6 +6,7 @@
  */
 import { Fragment, type FC } from "react";
 
+import { popIn } from "../components/Cursor";
 import { HERO_PAGE_SHADOW } from "../components/PaperCard";
 import { appCameraAt } from "../lib/handoffs";
 import { lerp, ramp, smootherstep } from "../lib/motion";
@@ -43,11 +44,11 @@ const PHRASE_SCALE = 1.85;
 const PHRASE_PAD = { x: 14, y: 9 } as const;
 
 /** Card box and pose of a phrase. At `e = 0` it is the bare flag on its own pixels. */
-function phraseAt({ id, cx, cy }: Phrase, e: number) {
+function phraseAt({ id, cx, cy }: Phrase, e: number, bump = 0) {
   const flag = KEYWORD_FLAGS[id];
   const width = flag.width + 2 * PHRASE_PAD.x * e;
   const height = flag.height + 2 * PHRASE_PAD.y * e;
-  const scale = 1 + (PHRASE_SCALE - 1) * e;
+  const scale = (1 + (PHRASE_SCALE - 1) * e) * (1 + 0.05 * bump);
   const centerX = lerp(flag.x + flag.width / 2, cx, e);
   const centerY = lerp(flag.y + flag.height / 2, cy, e);
   return {
@@ -72,13 +73,14 @@ const sharpCrop = (flag: Box): Box => {
 };
 
 /** One highlighted phrase, lifted off the page and magnified on its own white card. */
-const PhraseCard: FC<{ readonly phrase: Phrase; readonly e: number; readonly link: number }> = ({
+const PhraseCard: FC<{ readonly phrase: Phrase; readonly e: number; readonly link: number; readonly bump: number }> = ({
   phrase,
   e,
   link,
+  bump,
 }) => {
   const flag = KEYWORD_FLAGS[phrase.id];
-  const { width, height, pose } = phraseAt(phrase, e);
+  const { width, height, pose } = phraseAt(phrase, e, bump);
   const inset = { x: PHRASE_PAD.x * e, y: PHRASE_PAD.y * e };
   const radius = 6 + 4 * e;
 
@@ -110,7 +112,7 @@ const PhraseCard: FC<{ readonly phrase: Phrase; readonly e: number; readonly lin
           position: "absolute",
           inset: 0,
           borderRadius: radius,
-          boxShadow: `inset 0 0 0 2px ${phrase.rim}`,
+          boxShadow: `inset 0 0 0 ${(2 + 1.6 * Math.max(0, bump)).toFixed(3)}px ${phrase.rim}`,
           opacity: e * (0.45 + 0.55 * link),
         }}
       />
@@ -145,6 +147,25 @@ const AnchorDot: FC<{ readonly at: Vec3; readonly color: string; readonly u: num
     />
   ) : null;
 
+/** One ring off the phrase's edge as its dot lands. */
+const LandingRing: FC<{ readonly at: Vec3; readonly color: string; readonly u: number }> = ({ at, color, u }) => {
+  if (u <= 0 || u >= 1) return null;
+  const size = 120;
+  return (
+    <Plane
+      width={size}
+      height={size}
+      pose={{ x: at.x - size / 2, y: at.y - size / 2, z: at.z + 1 }}
+      transformOrigin="50% 50%"
+      opacity={0.85 * (1 - u)}
+    >
+      <svg width={size} height={size} style={{ display: "block" }}>
+        <circle cx={size / 2} cy={size / 2} r={9 + 46 * u} fill="none" stroke={color} strokeWidth={5 - 3.8 * u} />
+      </svg>
+    </Plane>
+  );
+};
+
 export const B3Explode: FC<{ readonly frame: number }> = ({ frame }) => {
   // Four separate controls. Merging any two makes the closed window flash at f732.
   const flatten = ramp(frame, 936, 1024);
@@ -167,18 +188,29 @@ export const B3Explode: FC<{ readonly frame: number }> = ({ frame }) => {
   const letGo = 1 - ramp(frame, 916, 936);
   const links = LINKS.flatMap(({ phrase, draw, ...link }) => {
     if (!phrase) return [];
-    const card = phraseAt(phrase, e);
+    const land = draw + DRAW_FRAMES;
+    // The phrase takes the hit: one push that rings down as the dot lands on its edge.
+    const bump = frame < land ? 0 : Math.sin((2 * Math.PI * (frame - land)) / 16) * Math.exp((land - frame) / 6);
+    const card = phraseAt(phrase, e, bump * letGo);
+    const from: Vec3 = { x: panel.x - 10, y: panel.y + link.rowY, z: panel.z - 8 };
+    const to: Vec3 = { x: card.right, y: card.centerY, z: card.pose.z + 4 };
+    const progress = ramp(frame, draw, land) * letGo;
     return {
       ...link,
       color: phrase.rim,
       phraseId: phrase.id,
-      progress: ramp(frame, draw, draw + DRAW_FRAMES) * letGo,
+      progress,
+      bump: bump * letGo,
+      /** The dot rides the tip of its line all the way across. */
+      tip: { x: lerp(from.x, to.x, progress), y: lerp(from.y, to.y, progress), z: lerp(from.z, to.z, progress) } satisfies Vec3,
+      tipScale: 0.8 * Math.min(1, progress * 10) + (frame < land ? 0 : 0.35 * popIn(frame, land - 1, 5, 14)) * letGo,
+      wave: ramp(frame, land, land + 30, (t) => 1 - (1 - t) ** 3),
       /** The row lights first, then the phrase as the line reaches it. */
       row: ramp(frame, draw - 6, draw + 12) * letGo,
       hit: ramp(frame, draw + DRAW_FRAMES - 10, draw + DRAW_FRAMES) * letGo,
       pulse: Math.sin(Math.PI * ramp(frame, draw - 6, draw + 40)),
-      from: { x: panel.x - 10, y: panel.y + link.rowY, z: panel.z - 8 } satisfies Vec3,
-      to: { x: card.right, y: card.centerY, z: card.pose.z + 4 } satisfies Vec3,
+      from,
+      to,
     };
   });
 
@@ -206,6 +238,7 @@ export const B3Explode: FC<{ readonly frame: number }> = ({ frame }) => {
               phrase={phrase}
               e={e}
               link={links.find((link) => link.phraseId === phrase.id)?.hit ?? 0}
+              bump={links.find((link) => link.phraseId === phrase.id)?.bump ?? 0}
             />
           ))
         : null}
@@ -258,10 +291,11 @@ export const B3Explode: FC<{ readonly frame: number }> = ({ frame }) => {
         Each criterion reaches for its phrase. Mounted last: Chrome's BSP splits later planes by
         earlier ones, so a tilted line can never cut the card or a phrase.
       */}
-      {links.map(({ id, from, to, color, row, hit }) => (
+      {links.map(({ id, from, to, tip, tipScale, wave, color, row }) => (
         <Fragment key={id}>
           <AnchorDot at={from} color={color} u={row} />
-          <AnchorDot at={to} color={color} u={hit} />
+          <AnchorDot at={tip} color={color} u={tipScale} />
+          <LandingRing at={to} color={color} u={wave} />
         </Fragment>
       ))}
       {links.map(({ id, from, to, color, progress }) => (
