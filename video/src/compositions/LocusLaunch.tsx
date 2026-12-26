@@ -47,9 +47,9 @@ export const LocusLaunch: FC = () => {
       {/* Paper canvas sits OUTSIDE Stage so negative-Z planes (Mendez z=-160, B7 dark window z=-700) stay unobstructed */}
       <CanvasBackdrop appearance="light" washPair="amber-sage" />
 
-      {/* Independent 48 kHz calming felt-piano & frame-locked ascending-chime SFX stems */}
-      <Audio src={staticFile("audio/music-stem.wav")} volume={0.78} />
-      <Audio src={staticFile("audio/sfx-stem.wav")} volume={0.86} />
+      {/* Independent 48 kHz studio acoustic-electronic & crisp UI foley stems */}
+      <Audio src={staticFile("audio/music-stem.wav")} volume={0.8} />
+      <Audio src={staticFile("audio/sfx-stem.wav")} volume={0.9} />
 
       {/* Single root 3D perspective stage; each beat is a pure function of global `frame` */}
       <Stage>
