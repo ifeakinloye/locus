@@ -21,7 +21,7 @@ pub const UPDATE_MANIFEST_URL: &str =
     "https://github.com/ifeakinloye/locus/releases/latest/download/locus-update.json";
 
 #[cfg(any(target_os = "macos", test))]
-const EXPECTED_TEAM_ID: &str = "M5W62J845V";
+const EXPECTED_TEAM_ID: &str = "A35B6H92FY";
 const ALLOWED_DOWNLOAD_PREFIX: &str = "https://github.com/ifeakinloye/locus/releases/download/";
 const ALLOWED_RELEASE_PAGE_PREFIX: &str = "https://github.com/ifeakinloye/locus/releases/";
 const INLINE_SHA256_PREFIX: &str = "sha256:";
